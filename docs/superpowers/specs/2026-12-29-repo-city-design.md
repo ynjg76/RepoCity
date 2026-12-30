@@ -61,8 +61,8 @@ Giving every file a permanent plot does not work. Most files ever created are go
 
 | Repo | Files today | Files ever |
 |---|---|---|
-| express | 223 | 897 |
-| flask | 236 | 592 |
+| express | 223 | 875 |
+| flask | 236 | 591 |
 | react | 7,353 | 15,794 |
 
 So history is split into eras. Within an era, no building moves. A new era starts when the plots reserved exceed 1.5 times the files alive (and by more than 40, so tiny young repos do not trigger it). At a boundary, surviving buildings glide to their new plots.
