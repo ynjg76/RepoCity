@@ -10,12 +10,12 @@ main {
   pointer-events: none;
 }
 
-/* Once the camera has moved, a city can be behind anything. */
-main[data-moved] {
+/* A city can be behind anything once the camera has moved, or where there is no room beside it. */
+main:is([data-moved], [data-crowded]) {
   --backing: var(--card);
 }
 
-[data-moved] .field {
+:is([data-moved], [data-crowded]) .field {
   background: var(--bg);
 }
 

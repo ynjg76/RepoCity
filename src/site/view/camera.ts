@@ -166,16 +166,16 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
 
   /**
    * Moves the picture of the first view, and steps the pose back if it must, so that no panel is
-   * in front of the city. Without room for that, neither changes, and the words have no backing
-   * that could fade the city.
+   * in front of the city. Without room for that, neither changes, and the answer is no.
    */
-  const clearPanels = (pose: ReturnType<typeof poseShowing>) => {
-    if (panels.length === 0) return;
+  const clearPanels = (pose: ReturnType<typeof poseShowing>): boolean => {
+    if (panels.length === 0) return true;
     const anchor = { x: size.width / 2 + roomShift.x, y: size.height / 2 + roomShift.y };
     const place = placeClear(outlineSeen(pose, anchor), anchor, size, panels);
-    if (!place) return;
+    if (!place) return false;
     pose.position.sub(pose.target).divideScalar(place.scale).add(pose.target);
     shiftPicture({ x: place.x - size.width / 2, y: place.y - size.height / 2 });
+    return true;
   };
 
   const reframe = () => {
@@ -184,7 +184,8 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
     // The picture follows the window and the panels even once the camera has been moved, so that
     // a link to a view shows it as it was seen.
     shiftPicture(roomShift);
-    clearPanels(pose);
+    // Where the city has to lie under the words, the styles back them from the start.
+    canvas.parentElement?.toggleAttribute('data-crowded', !clearPanels(pose));
     if (isTaken) return;
     camera.position.copy(pose.position);
     controls.target.copy(pose.target);

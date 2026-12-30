@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { paintAroundPanels, cityOnScreen, historyUrl, openCity, ownerWith, test, treeUrl } from './pages';
+import { paintAroundPanels, cityOnScreen, historyUrl, openCity, ownerWith, serve, test, treeUrl } from './pages';
 import { CITY, drawn, REPO, search, slider, TOWN, townOf } from './town';
 
 /** Many files in several folders, so that the city is large and has towers up to its edges. */
@@ -15,6 +15,32 @@ const TREE = {
   tree: Array.from({ length: 60 }, (_, i) => ({ type: 'blob', path: `src/${i}.js`, size: 9000 * (i % 5) })),
 };
 const TODAY = { [historyUrl(REPO)]: { status: 404 }, [treeUrl(REPO)]: JSON.stringify(TREE) };
+
+/** About the size and shape of express: a few folders, a few hundred files, some of them long. */
+const EXPRESS = townOf(
+  Array.from({ length: 220 }, (_, i) => {
+    const folder = ['lib', 'test', 'test/fixtures', 'examples/auth', 'examples/mvc'][i % 5]!;
+    // Enough kinds of file to fill the legend.
+    const extension = ['js', 'ejs', 'html', 'go', 'yml', 'md', 'css', 'py', 'rb'][i % 29] ?? 'js';
+    return [`${folder}/${i}.${extension}`, [0, i % 23 === 0 ? 1800 : 20 + (i % 9) * 25]] as const;
+  }),
+);
+
+const TEN_ENTRIES = JSON.stringify(
+  [REPO, ...Array.from({ length: 9 }, (_, i) => `purduesigbots/project-${i}`)].map((repo, i) => ({
+    repo,
+    file: 'fixture.json.gz',
+    commits: 28_394 - i,
+    files: 6_812 - i,
+  })),
+);
+
+async function openHome(page: Page): Promise<void> {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await serve(page, { '/gallery/index.json': TEN_ENTRIES });
+  await page.goto('/');
+  await expect(page.locator('.gallery a')).toHaveCount(10);
+}
 
 /** The least contrast of any text on the page with what is really drawn behind it. */
 async function leastContrast(page: Page): Promise<{ text: string; ratio: number }> {
@@ -75,6 +101,38 @@ async function leastContrast(page: Page): Promise<{ text: string; ratio: number 
   );
 }
 
+/** Text that a later part's backing, or the part itself, is painted over. */
+async function paintedOver(page: Page): Promise<readonly string[]> {
+  await drawn(page);
+  return page.evaluate(() => {
+    const parts = [...document.querySelectorAll('.tools, .heading, .legend, .replay-note, .timeline')];
+    const found: string[] = [];
+    for (const [i, earlier] of parts.entries()) {
+      const walker = document.createTreeWalker(earlier, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent!.trim() || node.parentElement!.closest('.visually-hidden')) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const text = range.getBoundingClientRect();
+        for (const later of parts.slice(i + 1)) {
+          const box = later.getBoundingClientRect();
+          // The backing reaches this far around its part.
+          const edge = parseFloat(getComputedStyle(later).getPropertyValue('--backing-edge'));
+          const meets =
+            box.width > 0 &&
+            text.width > 0 &&
+            text.left < box.right + edge &&
+            text.right > box.left - edge &&
+            text.top < box.bottom + edge &&
+            text.bottom > box.top - edge;
+          if (meets) found.push(`${node.textContent} under ${later.className}`);
+        }
+      }
+    }
+    return found;
+  });
+}
+
 /** Goes so near that the city fills the window. */
 async function zoomIn(page: Page): Promise<void> {
   const { width, height } = page.viewportSize()!;
@@ -123,6 +181,53 @@ for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
     });
   });
 }
+
+for (const [width, height] of [[375, 548], [600, 500], [320, 480], [568, 320]] as const) {
+  test.describe(`the opening view on a small screen, ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+
+    test('is readable on home', async ({ page }) => {
+      await openHome(page);
+
+      expect((await leastContrast(page)).ratio).toBeGreaterThanOrEqual(4.5);
+    });
+
+    test('is readable over a city', async ({ page }) => {
+      await openCity(page, CITY, ownerWith(EXPRESS));
+
+      expect(await paintedOver(page)).toEqual([]);
+      expect((await leastContrast(page)).ratio).toBeGreaterThanOrEqual(4.5);
+    });
+  });
+}
+
+test('follows rotation and resizing: backs the words where there is no room, and only there', async ({
+  page,
+}) => {
+  const main = page.locator('main');
+  const turnTo = async (width: number, height: number) => {
+    await page.setViewportSize({ width, height });
+    await drawn(page);
+  };
+  const expectReadable = async () => {
+    expect(await paintedOver(page)).toEqual([]);
+    expect((await leastContrast(page)).ratio).toBeGreaterThanOrEqual(4.5);
+  };
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openCity(page, CITY, ownerWith(EXPRESS));
+  await expectReadable();
+  await turnTo(568, 320);
+  await expectReadable();
+
+  await turnTo(320, 480);
+  await expect(main).toHaveAttribute('data-crowded');
+  await turnTo(480, 320);
+  await expectReadable();
+
+  await turnTo(390, 844);
+  await expect(main).not.toHaveAttribute('data-crowded');
+  expect(await paintAroundPanels(page)).toBe(0);
+});
 
 test('backs the words once the history has moved, since the city may have grown', async ({ page }) => {
   await openCity(page, CITY, ownerWith(TOWN));
