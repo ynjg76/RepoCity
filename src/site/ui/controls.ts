@@ -2,7 +2,7 @@ import type { LanguageCount } from '../../core/languageCounts';
 import type { Actions, OpenCity } from '../app';
 import type { Point } from '../view/scene';
 import { createDetails, type Details } from './details';
-import { createLegend } from './legend';
+import { createLegend, type Legend } from './legend';
 import { createSearch } from './search';
 import { createTimeline } from './timeline';
 
@@ -11,6 +11,8 @@ export interface Controls {
   setCommit(commit: number, counts: readonly LanguageCount[]): void;
   select(file: number | null): void;
   cameraMoved(): void;
+  /** Whether all languages are listed, and what lists only the first for a moment. */
+  readonly legend: Pick<Legend, 'isWhole' | 'fold'>;
   dispose(): void;
 }
 
@@ -49,6 +51,7 @@ export function createControls(parts: ControlsParts): Controls {
   }
 
   return {
+    legend,
     setCommit(next, counts) {
       commit = next;
       legend.show(counts);

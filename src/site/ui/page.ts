@@ -61,19 +61,24 @@ export function createPage(
   let at = { shown: 0, latest: 0 };
 
   /**
-   * Has the city placed clear of the words as they read at the last commit, whichever is shown.
-   * The place then depends on the city and the window alone, so a shared view opens as it was seen.
+   * Has the city placed clear of the words as they are when a repo opens: at the last commit, with
+   * the short list of languages, whatever is shown now. The place then depends on the city and the
+   * window alone, so a shared view opens as it was seen.
    */
   function frame(): void {
     const { shown, latest } = at;
+    const { scrollTop } = above;
+    const unfold = controls?.legend.fold();
     if (shown !== latest) update?.(latest);
     refit();
     if (shown !== latest) update?.(shown);
+    unfold?.();
+    above.scrollTop = scrollTop;
   }
 
-  // The view has already followed the window, with the words of whichever commit is shown.
+  // The view has already followed the window, but with the words as they are now.
   new ResizeObserver(() => {
-    if (at.shown !== at.latest) frame();
+    if (at.shown !== at.latest || controls?.legend.isWhole()) frame();
   }).observe(main);
 
   function show(screen: Screen): void {

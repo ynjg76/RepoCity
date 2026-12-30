@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { openCity, ownerWith, showWords, test } from './pages';
-import { CITY, drawn, share, slider, townOf } from './town';
+import { CITY, drawn, MANY_EXTENSIONS, share, slider, townOf } from './town';
 
 /**
  * Far taller at its first commit than at its last, with one tower of Go, whose roof color nothing
@@ -10,6 +10,15 @@ const SHRUNK = townOf(
   Array.from({ length: 900 }, (_, i) => {
     if (i === 450) return ['part0/mark.go', [0, 4000]] as const;
     return [`part${i % 9}/${i}.js`, [0, i % 4 === 0 ? 4000 : 40], [1, 40]] as const;
+  }),
+);
+
+/** As many files, always the same, in so many languages that their whole list is long. */
+const VARIED = townOf(
+  Array.from({ length: 900 }, (_, i) => {
+    if (i === 450) return ['part0/mark.go', [0, 4000]] as const;
+    const extension = MANY_EXTENSIONS.filter((e) => e !== 'go')[i % 60] ?? 'js';
+    return [`part${i % 9}/${i}.${extension}`, [0, 40]] as const;
   }),
 );
 
@@ -45,7 +54,12 @@ async function zoom(page: Page): Promise<void> {
 }
 
 /** Shares what is seen, and expects whoever opens the link to see the roof at the same place. */
-async function expectTheSameView(page: Page, commit: string): Promise<void> {
+async function expectTheSameView(
+  page: Page,
+  commit: string,
+  history = SHRUNK,
+  within = 1,
+): Promise<void> {
   await share(page).click();
   await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
   const link = await page.evaluate(() => navigator.clipboard.readText());
@@ -55,12 +69,12 @@ async function expectTheSameView(page: Page, commit: string): Promise<void> {
 
   const other = await page.context().newPage();
   await other.setViewportSize(page.viewportSize()!);
-  await openCity(other, link, ownerWith(SHRUNK));
+  await openCity(other, link, ownerWith(history));
   await expect(slider(other)).toHaveValue(commit);
   const received = await markOnScreen(other);
 
-  expect(Math.abs(received.x - sent.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(received.y - sent.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(received.x - sent.x)).toBeLessThanOrEqual(within);
+  expect(Math.abs(received.y - sent.y)).toBeLessThanOrEqual(within);
 }
 
 for (const [width, height] of [[1440, 900], [390, 844]] as const) {
@@ -97,3 +111,49 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     });
   });
 }
+
+/** How far the page has been scrolled. */
+const scrolledBy = (page: Page) =>
+  page.evaluate(() => document.querySelector('.above')!.scrollTop);
+
+/** Makes the window another size and back, which frames the city anew. */
+async function resizeAndBack(page: Page): Promise<void> {
+  const { width, height } = page.viewportSize()!;
+  for (const by of [-40, 0]) {
+    await page.setViewportSize({ width: width + by, height: height + by });
+    await drawn(page);
+  }
+}
+
+for (const [width, height] of [[700, 700], [390, 844]] as const) {
+  test.describe(`a shared link from a page that was resized at ${width}x${height}`, () => {
+    test.use({ viewport: { width, height }, permissions: ['clipboard-read', 'clipboard-write'] });
+
+    test('opens on the same view after all languages were listed', async ({ page }) => {
+      await openCity(page, CITY, ownerWith(VARIED));
+      await zoom(page);
+      await page.getByRole('button', { name: /more$/ }).click();
+      await resizeAndBack(page);
+      await expect(page.getByRole('button', { name: 'Show fewer' })).toBeVisible();
+
+      await expectTheSameView(page, '5', VARIED);
+    });
+  });
+}
+
+test.describe('a shared link from a low window', () => {
+  test.use({ viewport: { width: 844, height: 330 }, permissions: ['clipboard-read', 'clipboard-write'] });
+
+  test('opens on the same view after the page was scrolled and resized', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(VARIED));
+    await zoom(page);
+    await page.getByRole('button', { name: /more$/ }).focus();
+    await page.keyboard.press('End');
+    await expect.poll(() => scrolledBy(page)).toBeGreaterThan(5);
+    await resizeAndBack(page);
+    expect(await scrolledBy(page)).toBeGreaterThan(5);
+
+    // The numbers in a link are rounded, which moves a city that is drawn this small by a pixel.
+    await expectTheSameView(page, '5', VARIED, 2);
+  });
+});

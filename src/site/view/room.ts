@@ -22,13 +22,21 @@ export function readRoom(canvas: Element): Room {
   return { top, right, bottom, left };
 }
 
-/** Where the words and controls are now, from the top left of the canvas. */
+/**
+ * Where the words and controls are, from the top left of the canvas, while the page is not
+ * scrolled. What scrolls is around the canvas, and hides what is below its end.
+ */
 export function readPanels(canvas: Element): readonly Box[] {
   const origin = canvas.getBoundingClientRect();
-  return Array.from(canvas.ownerDocument.querySelectorAll(PANELS), (panel) =>
-    panel.getBoundingClientRect(),
-  )
-    .filter(({ width, height }) => width > 0 && height > 0)
+  const page = canvas.parentElement!;
+  const end = page.getBoundingClientRect().bottom;
+  return Array.from(canvas.ownerDocument.querySelectorAll(PANELS), (panel) => {
+    const { left, top, right, bottom } = panel.getBoundingClientRect();
+    if (!page.contains(panel)) return { left, top, right, bottom };
+    const { scrollTop } = page;
+    return { left, top: top + scrollTop, right, bottom: Math.min(bottom + scrollTop, end) };
+  })
+    .filter(({ left, top, right, bottom }) => right > left && bottom > top)
     .map(({ left, top, right, bottom }) => ({
       left: left - origin.left,
       top: top - origin.top,

@@ -8,6 +8,10 @@ export interface Legend {
   readonly element: HTMLElement;
   /** Shows these counts. Called for every frame of a replay, so it only touches what differs. */
   show(counts: readonly LanguageCount[]): void;
+  /** Whether the visitor has asked for the whole list. */
+  isWhole(): boolean;
+  /** Shortens the list for a moment, and returns what brings the whole one back as it was. */
+  fold(): () => void;
 }
 
 export function createLegend(): Legend {
@@ -15,10 +19,11 @@ export function createLegend(): Legend {
   list.setAttribute('aria-label', 'Languages');
   let isWhole = false;
   let counts: readonly LanguageCount[] = [];
-  const more = createButton('text-button', '', () => {
-    isWhole = !isWhole;
+  const setWhole = (next: boolean) => {
+    isWhole = next;
     render();
-  });
+  };
+  const more = createButton('text-button', '', () => setWhole(!isWhole));
   const rows: ReturnType<typeof createRow>[] = [];
 
   function render(): void {
@@ -44,6 +49,15 @@ export function createLegend(): Legend {
     show(next) {
       counts = next;
       render();
+    },
+    isWhole: () => isWhole,
+    fold() {
+      const [wasWhole, { scrollTop }] = [isWhole, list];
+      setWhole(false);
+      return () => {
+        setWhole(wasWhole);
+        list.scrollTop = scrollTop;
+      };
     },
   };
 }
