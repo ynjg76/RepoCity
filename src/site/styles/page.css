@@ -4,15 +4,20 @@ main {
   z-index: 0;
   inset: 0;
   display: grid;
-  grid-template: auto minmax(0, 1fr) / 300px 1fr minmax(0, 340px);
+  grid-template: auto minmax(0, 1fr) / 324px 1fr minmax(0, 340px);
   padding: 48px max(56px, env(safe-area-inset-right)) 138px max(56px, env(safe-area-inset-left));
   /* The city can be turned and zoomed through everything that is not a control. */
   pointer-events: none;
-  /* Keeps the words readable where the visitor has moved the city behind them. */
-  text-shadow:
-    0 0 3px var(--bg),
-    0 0 8px var(--bg),
-    0 0 14px var(--bg);
+}
+
+/* Once the camera has moved, a city can be behind anything. */
+main[data-moved] {
+  --backing: var(--card);
+  --backing-blur: 0px;
+}
+
+[data-moved] .field {
+  background: var(--bg);
 }
 
 canvas,
@@ -37,12 +42,22 @@ main canvas {
   --room: 0 400 0 0;
 }
 
+/* Takes the place of the city: next to the heading, or below it on a phone. */
 .message {
-  padding-right: 32vw;
+  grid-area: 1 / 1 / 3 / 3;
+  align-self: center;
+  justify-self: center;
+  padding: 16px 32px;
+  font-size: 18px;
+  line-height: 1.5;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .heading {
   grid-area: 1 / 3;
+  align-self: start;
+  justify-self: end;
   text-align: right;
 }
 
@@ -93,6 +108,7 @@ h1 span {
 
 [data-screen='home'] .heading,
 [data-screen='error'] .heading {
+  justify-self: stretch;
   text-align: left;
 }
 
@@ -166,7 +182,6 @@ h1 span {
   padding: 18px;
   background: var(--card);
   box-shadow: 0 12px 32px rgb(0 0 0 / 30%);
-  text-shadow: none;
 }
 
 .panel .field {
@@ -211,6 +226,9 @@ h1 span {
 /* One column: the tools, the heading, the city, and the legend, all above the timeline. */
 @media (max-width: 600px) {
   main {
+    /* As far as the edges of the window. */
+    --backing-edge: 16px;
+
     grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr);
     padding: 8px max(16px, env(safe-area-inset-right)) 88px max(16px, env(safe-area-inset-left));
   }
@@ -225,8 +243,7 @@ h1 span {
   }
 
   .message {
-    align-content: end;
-    padding: 2rem 2rem 28vh;
+    grid-area: 3 / 1;
   }
 
   .tools {
@@ -251,7 +268,8 @@ h1 span {
 
   .heading {
     grid-area: 2 / 1;
-    margin-top: 14px;
+    justify-self: start;
+    margin-top: 24px;
     text-align: left;
   }
 
@@ -327,7 +345,11 @@ h1 span {
   }
 
   .legend {
-    margin-top: 12px;
+    margin-top: 8px;
+  }
+
+  .legend ul {
+    gap: 5px;
   }
 
   .timeline,

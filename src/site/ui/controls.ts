@@ -38,6 +38,13 @@ export function createControls(parts: ControlsParts): Controls {
   main.append(legend.element, timeline.element);
   let details: Details | undefined;
 
+  function closeDetails(): void {
+    const hadFocus = details?.element.contains(document.activeElement);
+    details?.dispose();
+    details = undefined;
+    if (hadFocus) search.focus();
+  }
+
   return {
     setCommit(next, counts) {
       commit = next;
@@ -46,8 +53,7 @@ export function createControls(parts: ControlsParts): Controls {
       details?.setCommit(next);
     },
     select(file) {
-      details?.dispose();
-      details = undefined;
+      closeDetails();
       if (file === null) return;
       details = createDetails(city, file, roofOnScreen, () => actions.select(null));
       // Right after the search, so that Tab leads from there to the link.

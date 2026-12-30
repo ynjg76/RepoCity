@@ -1,7 +1,17 @@
 import { expect, type Page } from '@playwright/test';
 import { DELETED, type History } from '../../src/core/history';
 import { historyOf } from '../core/histories';
-import { colorsAt, galleryWith, openCity, openView, serve, settled, test } from './pages';
+import {
+  colorsAt,
+  galleryWith,
+  historyUrl,
+  openCity,
+  openView,
+  serve,
+  settled,
+  test,
+  treeUrl,
+} from './pages';
 
 /** 60 JavaScript files in two folders. File 0 is there from the start and goes in commit 2. */
 const FIXTURE: History = {
@@ -107,10 +117,14 @@ test.describe('the page', () => {
     expect(problems).toEqual([]);
   });
 
-  /** What only makes sense while a city can be seen. */
+  /** Without a drawing there is only the message, and the ways to go elsewhere. */
   async function expectNoControls(page: Page): Promise<void> {
-    await expect(page.getByRole('heading', { name: 'expressjs express' })).toBeVisible();
+    await expect(page.locator('main')).toHaveAttribute('data-screen', 'city');
+    await expect(page.getByRole('link', { name: 'Repo City' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open another repo' })).toBeVisible();
     await expect(page.locator('.timeline, .search, .legend, .details')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Share' })).toHaveCount(0);
+    await expect(page.locator('.heading, .replay-note').filter({ visible: true })).toHaveCount(0);
     await expect(page.locator('canvas')).toHaveCount(0);
   }
 
@@ -123,6 +137,44 @@ test.describe('the page', () => {
     await expect(page.getByRole('alert')).toContainText('WebGL');
     await expectNoControls(page);
   });
+
+  test("does not explain today's city when there is no WebGL", async ({ page }) => {
+    await page.addInitScript(() => {
+      HTMLCanvasElement.prototype.getContext = () => null;
+    });
+    const tree = { sha: 'a'.repeat(40), tree: [{ type: 'blob', path: 'a.js', size: 350 }] };
+    await openCity(page, ADDRESS, {
+      [historyUrl('expressjs/express')]: { status: 404 },
+      [treeUrl('expressjs/express')]: JSON.stringify(tree),
+    });
+
+    await expect(page.getByRole('alert')).toContainText('WebGL');
+    await expectNoControls(page);
+  });
+
+  for (const [width, height] of [[844, 390], [1280, 720], [390, 844], [320, 640]] as const) {
+    test(`keeps the message off home without WebGL at ${width}x${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.addInitScript(() => {
+        HTMLCanvasElement.prototype.getContext = () => null;
+      });
+      await serve(page);
+      await page.goto('/');
+      const gap = await page.evaluate(() => {
+        const range = document.createRange();
+        range.selectNodeContents(document.querySelector('.message')!);
+        const a = range.getBoundingClientRect();
+        const b = document.querySelector('.heading')!.getBoundingClientRect();
+        // How far they are apart, along the axis where that is more.
+        const across = Math.max(b.left - a.right, a.left - b.right);
+        const along = Math.max(b.top - a.bottom, a.top - b.bottom);
+        return { apart: Math.max(across, along), bottom: a.bottom };
+      });
+
+      expect(gap.apart).toBeGreaterThanOrEqual(16);
+      expect(gap.bottom).toBeLessThanOrEqual(height);
+    });
+  }
 
   test('puts the controls away when the graphics context is lost', async ({ page }) => {
     await openCity(page, ADDRESS, galleryWith(FIXTURE));

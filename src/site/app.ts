@@ -44,6 +44,7 @@ export interface Page {
   setCommit(commit: number): void;
   /** Shows the details of a file, or none. */
   select(file: number | null): void;
+  /** The camera is not, or no longer, where the drawing of the shown screen opened. */
   cameraMoved(): void;
 }
 
@@ -193,6 +194,7 @@ export function createApp({ load, readFile, view, address, createPage }: AppPart
     if (commit !== latest) view.setCommit(commit);
     if (link?.camera) view.setCamera(link.camera);
     showCity();
+    if (link?.camera) page.cameraMoved();
   }
 
   function showCity(): void {

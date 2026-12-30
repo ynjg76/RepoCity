@@ -5,6 +5,8 @@ import { createShare } from './share';
 
 export interface Tools {
   readonly element: HTMLElement;
+  /** Focuses the button that opens another repo. */
+  focus(): void;
   /** Closes the box, and shows or hides what the screen has no use for. */
   reset(can: { readonly open: boolean; readonly share: boolean }): void;
 }
@@ -44,6 +46,7 @@ export function createTools(actions: Actions, announce: (text: string) => void):
 
   return {
     element: create('div', 'tools', row),
+    focus: () => toggle.focus(),
     reset(can) {
       setOpen(false);
       opener.hidden = !can.open;

@@ -41,21 +41,37 @@ export function createPage(
   let update: ((commit: number) => void) | undefined;
 
   function show(screen: Screen): void {
+    const focused = document.activeElement;
+    const hadFocus = main.contains(focused);
     controls?.dispose();
     controls = undefined;
     update = undefined;
     // The styles arrange the page by this, and leave room for the city accordingly.
     main.dataset['screen'] = screen.kind;
+    delete main.dataset['moved'];
+    // Without a drawing, there is nothing for the words about a city to be about.
+    const isDrawn = screen.kind !== 'city' || screen.canExplore;
+    heading.element.hidden = !isDrawn;
     home.hidden = screen.kind === 'loading' || screen.kind === 'city';
-    replayNote.hidden = !(screen.kind === 'city' && screen.city.isToday);
+    replayNote.hidden = !(screen.kind === 'city' && screen.city.isToday && isDrawn);
     tools.reset({
       open: home.hidden,
-      share: screen.kind === 'city' && screen.city.isShareable,
+      share: screen.kind === 'city' && screen.city.isShareable && isDrawn,
     });
     heading.setNotices([]);
 
     if (screen.kind === 'city') showCity(screen);
     else showWords(screen);
+    if (hadFocus) refocus(screen, focused!);
+  }
+
+  /** Finds a new place for the focus if what had it is gone, or if the heading only kept it. */
+  function refocus({ kind }: Screen, focused: Element): void {
+    const isGone = focused.getClientRects().length === 0;
+    if (!isGone && !(kind === 'error' && focused.matches('h1'))) return;
+    if (kind === 'error') box.focus();
+    else if (heading.element.hidden) tools.focus();
+    else heading.focus();
   }
 
   function showWords(screen: Exclude<Screen, { kind: 'city' }>): void {
@@ -91,13 +107,14 @@ export function createPage(
     const counts = countAt(commit);
     const notices = noticesOf(city);
     setName(name);
+    if (!canExplore) {
+      announce(main.querySelector('.message')?.textContent ?? '');
+      return;
+    }
     heading.setNotices(notices);
     announce([`${name}: ${summarize(commit, counts)}.`, ...notices].join(' '));
-
-    if (canExplore) {
-      const parts = { city, commit, counts, actions, roofOnScreen, announce, main };
-      controls = createControls({ ...parts, tools: tools.element });
-    }
+    const parts = { city, commit, counts, actions, roofOnScreen, announce, main };
+    controls = createControls({ ...parts, tools: tools.element });
     update = (commit) => {
       const counts = countAt(commit);
       summarize(commit, counts);
@@ -114,7 +131,11 @@ export function createPage(
     show,
     setCommit: (commit) => update?.(commit),
     select: (file) => controls?.select(file),
-    cameraMoved: () => controls?.cameraMoved(),
+    cameraMoved() {
+      // From now on the city can be behind the words, which the styles then set apart.
+      main.dataset['moved'] = '';
+      controls?.cameraMoved();
+    },
   };
 }
 

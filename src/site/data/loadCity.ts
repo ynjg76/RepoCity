@@ -171,19 +171,23 @@ async function fromFile(request: Request, url: string): Promise<Attempt> {
   }
 }
 
+/** Why there is no replay, and what to do about it. */
 function noticeFor(error: unknown): string {
-  return `This repo's history file ${problemWith(error)}, so this is today's city.`;
+  const [problem, advice] = problemWith(error);
+  return `This repo's history file ${problem}, so this is today's city. ${advice}`;
 }
 
-function problemWith(error: unknown): string {
-  if (!(error instanceof HistoryError)) return 'could not be downloaded';
+function problemWith(error: unknown): readonly [problem: string, advice: string] {
+  if (!(error instanceof HistoryError)) {
+    return ['could not be downloaded', 'Reload the page to try again.'];
+  }
   switch (error.code) {
     case 'malformed':
-      return 'is damaged';
+      return ['is damaged', 'Its owner can run the Repo City action again to replace it.'];
     case 'newer-version':
-      return 'needs a newer version of Repo City';
+      return ['needs a newer version of Repo City', 'Reload the page to get that version.'];
     case 'too-large':
-      return 'is too large';
+      return ['is too large', 'For a replay, try a smaller repo.'];
   }
 }
 

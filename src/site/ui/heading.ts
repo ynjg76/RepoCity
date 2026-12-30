@@ -3,10 +3,12 @@ import { parseRepoInput } from '../url';
 import { countOf, dateOf } from '../words';
 import { create, setText } from './dom';
 
-const INCOMPLETE = "Incomplete: GitHub sent only part of this repo's list of files.";
+const INCOMPLETE =
+  'Incomplete: this repo has more files than GitHub lists at once. Its owner can turn on replay, which reads them all.';
 
 export interface Heading {
   readonly element: HTMLElement;
+  focus(): void;
   /** Shows a name in large type, one line for the owner and one for the repo. */
   setName(name: string): void;
   setSummary(text: string): void;
@@ -15,10 +17,13 @@ export interface Heading {
 
 export function createHeading(): Heading {
   const title = create('h1');
+  // Takes the focus when what had it is gone, but is no stop for the Tab key.
+  title.tabIndex = -1;
   const summary = create('p', 'summary');
   const notices = create('ul', 'notices');
   return {
     element: create('header', 'heading', title, summary, notices),
+    focus: () => title.focus(),
     setName(name) {
       const lines = linesOfName(name);
       title.replaceChildren(...lines.flatMap((line) => [create('span', '', line), ' ']));

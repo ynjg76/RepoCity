@@ -11,6 +11,7 @@ const UPDATE_MS = 200;
 
 export interface Search {
   readonly element: HTMLElement;
+  focus(): void;
   setCommit(commit: number): void;
   dispose(): void;
 }
@@ -30,6 +31,7 @@ export function createSearch(
   let commit = startCommit;
   /** Every file whose path matches, also those that do not exist now, best first. */
   let found: readonly number[] = [];
+  /** Those of them that exist at the shown commit, which are also the ones lit up. */
   let matches: readonly number[] = [];
   let isOpen = false;
   /** The marked option, or -1. */
@@ -39,8 +41,6 @@ export function createSearch(
 
   function find(): void {
     found = filesMatching(files, input.value.trim());
-    // Files that do not exist now have no building to see, and light up if they come back.
-    highlight(found);
     isOpen = true;
     active = -1;
     update();
@@ -50,7 +50,9 @@ export function createSearch(
   /** Keeps the files that exist at the shown commit. */
   function update(): void {
     const marked = matches[active];
+    const before = matches;
     matches = found.filter((file) => linesAt(files[file]!, commit) !== null);
+    if (!isSame(before, matches)) highlight(matches);
     active = marked === undefined ? -1 : matches.indexOf(marked);
     const text = matches.length === 0 ? 'No matches' : countOf(matches.length, 'match', 'matches');
     setText(count, input.value.trim() === '' ? '' : text);
@@ -134,6 +136,11 @@ export function createSearch(
 
   return {
     element,
+    focus() {
+      // On a touch screen the field would bring up the keyboard, which nobody asked for.
+      if (matchMedia('(pointer: coarse)').matches) element.focus();
+      else input.focus();
+    },
     setCommit(next) {
       commit = next;
       if (found.length === 0) return;
@@ -145,6 +152,10 @@ export function createSearch(
       element.remove();
     },
   };
+}
+
+function isSame(a: readonly number[], b: readonly number[]): boolean {
+  return a.length === b.length && a.every((file, i) => file === b[i]);
 }
 
 /**
@@ -190,5 +201,8 @@ function buildSearch() {
   list.hidden = true;
   list.setAttribute('role', 'listbox');
   list.setAttribute('aria-label', 'Matching files');
-  return { element: create('div', 'search', label, input, count, list), input, count, list };
+  const element = create('div', 'search', label, input, count, list);
+  element.setAttribute('role', 'search');
+  element.tabIndex = -1;
+  return { element, input, count, list };
 }

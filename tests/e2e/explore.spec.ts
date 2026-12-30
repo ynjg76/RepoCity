@@ -1,53 +1,26 @@
 import { gzipSync } from 'node:zlib';
 import { expect, type Page } from '@playwright/test';
-import { BINARY, DELETED, encodeHistory, type Change, type History } from '../../src/core/history';
-import { historyOf } from '../core/histories';
+import { encodeHistory } from '../../src/core/history';
 import { colorsAt, historyUrl, openCity, ownerWith, serve, test, treeUrl } from './pages';
-
-const REPO = 'octo/town';
-const CITY = `/#/${REPO}`;
-const HASHES = ['a', 'b', 'c', 'd', 'e', 'f'].map((digit) => digit.repeat(40));
-
-/** One commit in the middle of each month from January 2020, and files in nine languages. */
-const TOWN = townOf([
-  ['lib/app.js', [0, 120], [2, 1076]],
-  ['lib/gone.py', [1, 40], [4, DELETED]],
-  ['lib/again.py', [0, 5], [1, DELETED], [3, 50], [5, 60]],
-  ['img/logo.png', [0, BINARY]],
-  ['docs/50% off?.md', [0, 1]],
-  ...['js', 'js', 'css', 'css', 'html', 'ts', 'rb', 'go', 'rs'].map(
-    (extension, i) => [`src/${i}.${extension}`, [0, 100 + i]] as const,
-  ),
-]);
-
-function townOf(files: readonly (readonly [path: string, ...changes: Change[]])[]): History {
-  const h = historyOf(6, files);
-  const commits = HASHES.map((hash, month) => ({ hash, time: Date.UTC(2020, month, 15) / 1000 }));
-  return { ...h, repo: REPO, commits };
-}
-
-const box = (page: Page) => page.getByRole('textbox', { name: 'GitHub repo' });
-const search = (page: Page) => page.getByRole('combobox', { name: 'Find a file' });
-const options = (page: Page) => page.getByRole('option');
-const details = (page: Page) => page.getByRole('group', { name: 'Selected building' });
-const slider = (page: Page) => page.getByRole('slider', { name: 'Commit' });
-const summary = (page: Page) => page.locator('.summary');
-const share = (page: Page) => page.getByRole('button', { name: 'Share' });
-const heading = (page: Page) => page.getByRole('heading', { level: 1 });
-const said = (page: Page) => page.getByRole('status');
-
-/** Selects the file that a search for its whole path finds. */
-async function visit(page: Page, path: string): Promise<void> {
-  await search(page).fill(path);
-  await search(page).press('Enter');
-  await expect(details(page)).toContainText(path);
-}
-
-/** Lets everything be drawn that follows from the last change. */
-const drawn = (page: Page) =>
-  page.evaluate(async () => {
-    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
-  });
+import {
+  CITY,
+  HASHES,
+  REPO,
+  TOWN,
+  box,
+  brightness,
+  details,
+  drawn,
+  heading,
+  options,
+  said,
+  search,
+  share,
+  slider,
+  summary,
+  townOf,
+  visit,
+} from './town';
 
 /** Drops a file on the middle of the window, or stops while it is still held there. */
 async function drag(page: Page, name: string, content: Buffer, until: 'held' | 'dropped') {
@@ -206,15 +179,15 @@ test.describe("today's city", () => {
   test('says so when GitHub cut the list short', async ({ page }) => {
     await openCity(page, CITY, { ...today, [treeUrl(REPO)]: tree(true) });
 
-    await expect(page.locator('.notices')).toContainText(/incomplete/i);
+    await expect(page.locator('.notices')).toContainText(/incomplete.*owner can turn on replay/i);
     await expect(said(page)).toContainText(/incomplete/i);
   });
 
   const v2 = encodeHistory(TOWN).replace('"v":1', '"v":2');
   for (const [name, file, reason] of [
-    ['damaged', Buffer.from('{'), /is damaged, so this is today's city/],
-    ['newer', Buffer.from(v2), /needs a newer version/],
-    ['oversized', gzipSync(Buffer.alloc(101 * 1024 * 1024, ' ')), /is too large/],
+    ['damaged', Buffer.from('{'), /is damaged, so this is today's city.*owner/],
+    ['newer', Buffer.from(v2), /needs a newer version.*Reload/],
+    ['oversized', gzipSync(Buffer.alloc(101 * 1024 * 1024, ' ')), /is too large.*smaller repo/],
   ] as const) {
     test(`replaces a ${name} history file, and says why`, async ({ page }) => {
       await openCity(page, CITY, { ...today, [historyUrl(REPO)]: file });
@@ -373,21 +346,13 @@ test.describe('search', () => {
   test('counts, lights up, and flies to the first match', async ({ page }) => {
     await openCity(page, CITY, ownerWith(TOWN));
     await drawn(page);
-    const grid = Array.from({ length: 400 }, (_, i) => {
-      return [0.2 + (0.5 * (i % 20)) / 20, 0.2 + (0.6 * Math.floor(i / 20)) / 20] as const;
-    });
-    const brightness = async () => {
-      await drawn(page);
-      const colors = await colorsAt(page, grid);
-      return colors.reduce((sum, rgb) => sum + Math.max(...rgb), 0) / colors.length;
-    };
-    const plain = await brightness();
+    const plain = await brightness(page);
     await search(page).fill('LIB/');
 
     // `lib/gone.py` is not there at the last commit.
     await expect(page.locator('.match-count')).toHaveText('2 matches');
     await expect(options(page)).toHaveText(['lib/again.py', 'lib/app.js']);
-    expect(await brightness()).toBeLessThan(0.8 * plain);
+    expect(await brightness(page)).toBeLessThan(0.8 * plain);
     await search(page).press('Enter');
     await expect(details(page)).toContainText('lib/again.py');
     await expect(options(page)).toHaveCount(0);
@@ -399,18 +364,32 @@ test.describe('search', () => {
 
   test('ends the highlight when it is cleared', async ({ page }) => {
     await openCity(page, CITY, ownerWith(TOWN));
-    await drawn(page);
-    const plain = await page.locator('canvas').screenshot();
+    const plain = await brightness(page);
     await search(page).fill('app');
-    await drawn(page);
-    const dimmed = await page.locator('canvas').screenshot();
+    expect(await brightness(page)).toBeLessThan(0.8 * plain);
     await search(page).press('Escape');
+
     await expect(search(page)).toHaveValue('');
     await expect(options(page)).toHaveCount(0);
+    expect(await brightness(page)).toBeGreaterThan(0.98 * plain);
+  });
 
-    expect(dimmed.equals(plain)).toBe(false);
-    const [before, after] = [plain, await page.locator('canvas').screenshot()].map((b) => b.length);
-    expect(Math.abs(before! - after!)).toBeLessThan(0.05 * before!);
+  test('darkens nothing for a file that is gone, and lights it up when it is back', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    const plain = await brightness(page);
+    await search(page).fill('lib/gone');
+    await expect(page.locator('.match-count')).toHaveText('No matches');
+    expect(await brightness(page)).toBeGreaterThan(0.98 * plain);
+
+    // It is there up to the fourth commit.
+    await slider(page).focus();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await expect(page.locator('.match-count')).toHaveText('1 match');
+    expect(await brightness(page)).toBeLessThan(0.8 * plain);
+    await page.keyboard.press('End');
+    await expect(page.locator('.match-count')).toHaveText('No matches');
+    expect(await brightness(page)).toBeGreaterThan(0.98 * plain);
   });
 
   test('chooses from the list by keyboard and by mouse', async ({ page }) => {

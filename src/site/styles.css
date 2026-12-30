@@ -13,6 +13,10 @@
   --ink-hover: #fdf3df;
   --ink-pressed: #dfcda9;
   --problem: #ffb59c;
+  /* Behind the text around a city. At first it is as the table looks in the light: not to be seen. */
+  --backing: #424b45;
+  --backing-blur: 10px;
+  --backing-edge: 12px;
 
   /* The wooden model. The 3D view reads these too, so they must be plain hex colors. */
   --bg: #3d4a45;
@@ -53,22 +57,6 @@ canvas {
   height: 100%;
 }
 
-.message {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  padding: 2rem;
-  text-align: center;
-  text-wrap: balance;
-  font-size: 1.125rem;
-  line-height: 1.5;
-}
-
-.message:empty {
-  display: none;
-}
-
 button,
 input {
   border: 0;
@@ -103,6 +91,11 @@ a:hover,
   outline-offset: 3px;
 }
 
+/* Focused only by the page itself, when what had the focus is gone. */
+[tabindex='-1']:focus-visible {
+  outline: none;
+}
+
 .solid,
 .play {
   min-height: 44px;
@@ -110,7 +103,6 @@ a:hover,
   background: var(--ink);
   color: var(--bg);
   font-weight: 500;
-  text-shadow: none;
   transition:
     background-color 150ms,
     transform 100ms;
@@ -153,7 +145,6 @@ a:hover,
   border-bottom: 2px solid var(--line);
   background: var(--card);
   color: var(--ink);
-  text-shadow: none;
   /* Anything smaller makes phones zoom in on the field. */
   font-size: 16px;
 }
@@ -175,6 +166,19 @@ a:hover,
 
 .problem {
   color: var(--problem);
+}
+
+/* The shadow makes the backing larger than the text without moving anything. */
+.tools,
+.heading,
+.legend,
+.replay-note,
+.timeline {
+  background: var(--backing);
+  box-shadow: 0 0 var(--backing-blur) var(--backing-edge) var(--backing);
+  transition:
+    background-color 200ms,
+    box-shadow 200ms;
 }
 
 .visually-hidden {

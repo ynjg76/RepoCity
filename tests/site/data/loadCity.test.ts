@@ -235,11 +235,14 @@ describe("today's city", () => {
 });
 
 describe('falls back when a history file is bad', () => {
-  const damaged = "This repo's history file is damaged, so this is today's city.";
+  const damaged =
+    "This repo's history file is damaged, so this is today's city. Its owner can run the Repo City action again to replace it.";
   const newer =
-    "This repo's history file needs a newer version of Repo City, so this is today's city.";
-  const large = "This repo's history file is too large, so this is today's city.";
-  const unavailable = "This repo's history file could not be downloaded, so this is today's city.";
+    "This repo's history file needs a newer version of Repo City, so this is today's city. Reload the page to get that version.";
+  const large =
+    "This repo's history file is too large, so this is today's city. For a replay, try a smaller repo.";
+  const unavailable =
+    "This repo's history file could not be downloaded, so this is today's city. Reload the page to try again.";
   const tooManyFiles = JSON.stringify({
     v: 1,
     repo: 'o/r',
