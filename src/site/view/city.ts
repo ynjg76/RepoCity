@@ -13,13 +13,11 @@ import { createTerrain, MAX_RISE, type Terrain } from './terrain';
 
 /** How bright everything but the highlighted buildings is. */
 const DIMMED = 0.2;
-/** No roof is ever higher than this. */
-const CITY_HEIGHT = MAX_RISE + buildingHeight(Infinity) + ROOF;
 
 /** The model of one repo: buildings that move, on ground that belongs to the current era. */
 export interface City {
   readonly group: Group;
-  /** The radius that holds the largest era. */
+  /** The radius of a ball around the origin that holds every era, up to the highest roof. */
   readonly reach: number;
   readonly plate: Plate;
   readonly bounds: Bounds;
@@ -52,6 +50,7 @@ export function createCity(h: History, eras: readonly EraLayout[], palette: Pale
   const targets = new Float32Array(h.files.length * STRIDE);
   /** The height of the ground under each file. A building that left keeps its old one. */
   const grounds = new Float32Array(h.files.length);
+  const height = highestRoof(h);
   const group = new Group();
   group.add(buildings.mesh);
   let isHighlighting = false;
@@ -82,13 +81,13 @@ export function createCity(h: History, eras: readonly EraLayout[], palette: Pale
 
   return {
     group,
-    reach: Math.max(...eras.map(({ layout }) => radiusOf(plateFor(layout)))),
+    reach: Math.max(...eras.map(({ layout }) => radiusOf(plateFor(layout), height))),
     get plate() {
       return streets.plate;
     },
     get bounds() {
       const { width, depth } = streets.plate;
-      return { width, depth, height: CITY_HEIGHT };
+      return { width, depth, height };
     },
     get moving() {
       return moving;
@@ -153,6 +152,15 @@ function writeGrounds(
   for (const { file } of layout.plots) out[file] = terrain.heightUnder(h.files[file]!.path);
 }
 
-function radiusOf({ width, depth }: Plate): number {
-  return Math.hypot(width, depth) / 2;
+function radiusOf({ width, depth }: Plate, height: number): number {
+  return Math.hypot(width / 2, depth / 2, height);
+}
+
+/** No roof is higher than this at any commit. */
+function highestRoof({ files }: History): number {
+  const mostLines = files.reduce(
+    (most, { changes }) => changes.reduce((most, [, lines]) => Math.max(most, lines), most),
+    0,
+  );
+  return MAX_RISE + buildingHeight(mostLines) + ROOF;
 }

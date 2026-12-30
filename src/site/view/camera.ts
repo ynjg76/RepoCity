@@ -9,8 +9,11 @@ export interface CameraPose {
 
 /** A narrow angle, as in a photo of a model taken from some distance. */
 const FIELD_OF_VIEW = 20;
-/** From the city toward the camera, in the first view. */
-const FIRST_DIRECTION = new Vector3(70, 58, 64).normalize();
+/**
+ * From the city toward the camera, in the first view. The layout leaves spare ground in the corner
+ * with the highest x and z, so this looks from the opposite one, where the city is dense.
+ */
+const FIRST_DIRECTION = new Vector3(-70, 58, -64).normalize();
 /** The first view fills this share of the window. */
 const FILL = 0.88;
 /** Never level with the table: seen from there, its far edge would show. */
@@ -33,7 +36,7 @@ export interface Bounds {
 export interface CityCamera {
   readonly camera: PerspectiveCamera;
   resize(width: number, height: number): void;
-  /** Keeps the target inside `bounds`. `reach` is the radius of the largest city to fit in view. */
+  /** Keeps the target inside `bounds`. Zooming out ends when a ball of radius `reach` fits. */
   limit(bounds: Bounds, reach: number): void;
   /** Shows all the points from the default direction, also after a resize, until it is moved. */
   frame(points: readonly Vector3[]): void;
@@ -90,7 +93,7 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
 
   const reframe = () => {
     if (framed.length === 0) return;
-    const { position, target } = poseShowing(framed, camera);
+    const { position, target } = poseShowing(framed, camera, bounds.height);
     camera.position.copy(position);
     controls.target.copy(target);
     controls.update();
@@ -167,7 +170,7 @@ function halfAngleTangent(camera: PerspectiveCamera): number {
  * largest r + b * tangent decides the right edge and the one with the largest -r + b * tangent the
  * left one. Halving their sum gives the distance, and halving their difference the shift.
  */
-function poseShowing(points: readonly Vector3[], camera: PerspectiveCamera) {
+function poseShowing(points: readonly Vector3[], camera: PerspectiveCamera, cityHeight: number) {
   const back = FIRST_DIRECTION;
   const right = new Vector3(0, 1, 0).cross(back).normalize();
   const up = back.clone().cross(right);
@@ -188,8 +191,11 @@ function poseShowing(points: readonly Vector3[], camera: PerspectiveCamera) {
 
   const target = right.multiplyScalar(across.shift).addScaledVector(up, along.shift);
   const position = target.clone().addScaledVector(back, distance);
-  // The same line of sight, but turning around the point where it meets the ground.
-  target.addScaledVector(back, -target.y / back.y);
+  // The same line of sight, but turning around the point on it that is nearest to the city's
+  // vertical axis. Farther out, the bounds would push the target back and the city out of view.
+  const nearest = -(target.x * back.x + target.z * back.z) / (back.x ** 2 + back.z ** 2);
+  const height = MathUtils.clamp(target.y + nearest * back.y, 0, cityHeight);
+  target.addScaledVector(back, (height - target.y) / back.y);
   return { position, target };
 }
 

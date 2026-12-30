@@ -28,6 +28,29 @@ const MIDDLE = Array.from({ length: 900 }, (_, i) => {
   return [0.25 + (0.5 * (i % 30)) / 30, 0.25 + (0.5 * Math.floor(i / 30)) / 30] as const;
 });
 
+/** An even grid of points over the whole page. */
+const EVERYWHERE = Array.from({ length: 22_500 }, (_, i) => {
+  return [((i % 150) + 0.5) / 150, (Math.floor(i / 150) + 0.5) / 150] as const;
+});
+
+/** The part of the page that the city covers, in shares of its width and height. */
+async function extentOf(page: Page) {
+  const colors = await colorsAt(page, EVERYWHERE);
+  const city = EVERYWHERE.filter((_, i) => isWood(colors[i]!));
+  const [xs, ys] = [city.map(([x]) => x), city.map(([, y]) => y)];
+  const [left, right] = [Math.min(...xs), Math.max(...xs)];
+  const [top, bottom] = [Math.min(...ys), Math.max(...ys)];
+  return { left, right, top, bottom, width: right - left, height: bottom - top };
+}
+
+/** One file with 7,000 lines, such as a lockfile, among small ones. */
+function smallRepo(files: number): History {
+  return historyOf(
+    1,
+    Array.from({ length: files }, (_, i) => [`${i}.js`, [0, i === 0 ? 7000 : 50]] as const),
+  );
+}
+
 /** Shows the fixture at a commit and points the camera at a file, all without animation. */
 async function showFile(page: Page, file: number, commit: number): Promise<void> {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -135,6 +158,29 @@ test.describe('picking', () => {
 });
 
 test.describe('the camera', () => {
+  for (const [width, height] of [[1440, 900], [390, 844]] as const) {
+    for (const files of [1, 5, 10]) {
+      test(`opens on all of ${files} files at ${width}x${height}, and stays`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await openView(page);
+        const poses = await page.evaluate(async (h) => {
+          await window.view.show(h);
+          const opened = window.view.getCamera();
+          for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+          return { opened, later: window.view.getCamera() };
+        }, smallRepo(files));
+
+        const extent = await extentOf(page);
+        expect(Math.min(extent.left, extent.top)).toBeGreaterThan(0.03);
+        expect(Math.max(extent.right, extent.bottom)).toBeLessThan(0.97);
+        expect(Math.max(extent.width, extent.height)).toBeGreaterThan(0.8);
+        poses.later.position.forEach((value, i) => {
+          expect(value).toBeCloseTo(poses.opened.position[i]!, 3);
+        });
+      });
+    }
+  }
+
   test('stays above the table and near the city, and ignores broken poses', async ({ page }) => {
     await openView(page);
     const poses = await page.evaluate(async (h) => {

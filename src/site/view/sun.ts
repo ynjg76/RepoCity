@@ -1,7 +1,8 @@
 import { DirectionalLight, Vector3 } from 'three';
 import type { Plate } from './ground';
 
-const DIRECTION = new Vector3(28, 26, 22).normalize();
+/** Nearly behind the first view, so that both walls it shows are lit. */
+const DIRECTION = new Vector3(-28, 26, -22).normalize();
 const INTENSITY = 2.9;
 /** How far shadow edges blur in a single picture, in city units. */
 const BLUR = 0.08;
