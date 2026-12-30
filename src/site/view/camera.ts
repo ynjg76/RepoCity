@@ -102,6 +102,17 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
     if (hasMoved()) onInput();
   });
 
+  /** Forgets the rest of a drag that is still coasting, without moving the camera. */
+  const stopCoasting = () => {
+    const [position, target] = [camera.position.clone(), controls.target.clone()];
+    // Without damping, one update uses up all that is left.
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = true;
+    camera.position.copy(position);
+    controls.target.copy(target);
+  };
+
   /** Brings the target back into bounds, and the camera along with it. */
   const stayInBounds = () => {
     const inside = controls.target.clone();
@@ -150,6 +161,8 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
     },
     focus(point, snap) {
       takeOver();
+      // Left in, it would pull against the glide, which would then seem stuck and end early.
+      stopCoasting();
       const offset = camera.position.clone().sub(controls.target);
       const distance = Math.min(offset.length(), FOCUS_DISTANCE);
       const angle = Math.min(controls.getPolarAngle(), FOCUS_ANGLE);

@@ -1,6 +1,6 @@
 import { splitEras, type Era } from '../../core/eras';
 import type { History } from '../../core/history';
-import { layoutEra, type Layout } from '../../core/layout';
+import { layoutEra, LayoutLimitError, type Layout } from '../../core/layout';
 
 export interface EraLayout {
   readonly era: Era;
@@ -22,14 +22,9 @@ function reply(h: History): WorkerReply {
     return { kind: 'done', layouts };
   } catch (error) {
     // Anything else reaches the page as the worker's error.
-    if (isLimit(error)) return { kind: 'too-large', detail: error.message };
+    if (error instanceof LayoutLimitError) return { kind: 'too-large', detail: error.message };
     throw error;
   }
-}
-
-/** Whether layoutEra found the city too large. A stack overflow is a RangeError as well. */
-function isLimit(error: unknown): error is RangeError {
-  return error instanceof RangeError && error.message.startsWith('A city holds at most');
 }
 
 function centered({ plots, districts, width, depth }: Layout): Layout {

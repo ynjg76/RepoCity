@@ -262,6 +262,28 @@ test.describe('the camera', () => {
     expect(await page.evaluate(() => window.view.getCamera())).toEqual(before);
   });
 
+  test('glides all the way while a drag is still coasting', async ({ page }) => {
+    await openView(page);
+    await page.evaluate((h) => window.view.show(h), FIXTURE);
+    await page.evaluate(() => window.view.setCommit(0));
+    await settled(page);
+    // Focuses the moment the button is released, after all the other listeners.
+    await page.evaluate(() => {
+      window.addEventListener('pointerup', () => window.view.focus(0), { once: true });
+    });
+    await page.mouse.move(300, 360);
+    await page.mouse.down();
+    await page.mouse.move(1000, 360);
+    await page.mouse.up();
+    await settled(page);
+    const coasting = await page.evaluate(() => window.view.getCamera());
+    await page.evaluate(() => window.view.focus(0));
+    await settled(page);
+    const goal = await page.evaluate(() => window.view.getCamera());
+
+    coasting.target.forEach((value, i) => expect(value).toBeCloseTo(goal.target[i]!, 1));
+  });
+
   test('reports a glide up to its last position, but no pose set by code', async ({ page }) => {
     await openView(page);
     await page.evaluate((h) => window.view.show(h), FIXTURE);
@@ -373,7 +395,8 @@ test.describe('loading', () => {
     await page.route('**/src/core/layout.ts*', (route) =>
       route.fulfill({
         contentType: 'text/javascript',
-        body: 'export const layoutEra = (h, era) => 1 + layoutEra(h, era);',
+        body: `export class LayoutLimitError extends RangeError {}
+          export const layoutEra = (h, era) => 1 + layoutEra(h, era);`,
       }),
     );
     const message = await page.evaluate(
@@ -434,7 +457,10 @@ test.describe('drawing', () => {
           const before = window.clock.frames;
           const position = [scale * x, scale * y, scale * z] as const;
           window.view.setCamera({ position, target: [0, 0, 0] });
-          await new Promise((done) => setTimeout(done, 700));
+          // Until the drawing stops, or has clearly gone on for too long.
+          while (!window.clock.isIdle() && window.clock.frames - before < 20) {
+            await new Promise((done) => setTimeout(done, 10));
+          }
           counts.push(window.clock.frames - before);
         }
       }
@@ -497,11 +523,13 @@ test.describe('drawing', () => {
     // Without time passing, the building has not left its old place yet. Time counts from the
     // second frame on, so the drawing has to be under way by then.
     await page.evaluate(async () => {
+      const nextFrame = () => new Promise(requestAnimationFrame);
       window.clock.steps = Array(1000).fill(0);
       window.view.highlight([]);
-      await new Promise((done) => setTimeout(done, 100));
+      await nextFrame();
       window.view.setCommit(2);
-      await new Promise((done) => setTimeout(done, 100));
+      await nextFrame();
+      await nextFrame();
     });
     await page.mouse.click(CENTER.x, CENTER.y);
     await page.evaluate(() => {

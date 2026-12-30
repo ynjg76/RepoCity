@@ -84,10 +84,18 @@ interface Gap {
   readonly z: number;
 }
 
-/** Gives every file of the era a plot. Throws RangeError above `MAX_PLOTS` or `MAX_DISTRICTS`. */
+/** The city would be larger than `MAX_PLOTS` or `MAX_DISTRICTS`. */
+export class LayoutLimitError extends RangeError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'LayoutLimitError';
+  }
+}
+
+/** Gives every file of the era a plot. Throws `LayoutLimitError` above either limit. */
 export function layoutEra(h: History, era: Era): Layout {
   if (era.files.length > MAX_PLOTS) {
-    throw new RangeError(`A city holds at most ${MAX_PLOTS} files, not ${era.files.length}`);
+    throw new LayoutLimitError(`A city holds at most ${MAX_PLOTS} files, not ${era.files.length}`);
   }
   const root = folderBlock(buildTree(h, era));
   const city: City = { plots: [], districts: [] };
@@ -107,7 +115,7 @@ function buildTree(h: History, era: Era): Folder {
       if (child === undefined) {
         // Checked before each new folder, so that memory stays bounded.
         if (++districts > MAX_DISTRICTS) {
-          throw new RangeError(`A city holds at most ${MAX_DISTRICTS} folders`);
+          throw new LayoutLimitError(`A city holds at most ${MAX_DISTRICTS} folders`);
         }
         child = newFolder(folder.depth === 0 ? name : `${folder.path}/${name}`, folder.depth + 1);
         folder.children.set(name, child);

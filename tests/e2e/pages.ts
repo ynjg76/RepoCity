@@ -12,6 +12,8 @@ declare global {
     clock: {
       /** How many frames were drawn. */
       frames: number;
+      /** Whether no frame is waiting to be drawn. */
+      isIdle(): boolean;
       /**
        * The milliseconds that the next frames take. Later ones take 100, as on a slow device. The
        * view then leaves out the soft shadows, which would take most of the time in these tests.
@@ -55,14 +57,24 @@ export function galleryWith(h: History): Readonly<Record<string, string | Buffer
 export async function openView(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const request = window.requestAnimationFrame.bind(window);
-    window.clock = { frames: 0, steps: [] };
+    const cancel = window.cancelAnimationFrame.bind(window);
+    const waiting = new Set<number>();
+    window.clock = { frames: 0, steps: [], isIdle: () => waiting.size === 0 };
     let now = 0;
-    window.requestAnimationFrame = (callback) =>
-      request(() => {
+    window.requestAnimationFrame = (callback) => {
+      const id = request(() => {
+        waiting.delete(id);
         window.clock.frames++;
         now += window.clock.steps.shift() ?? 100;
         callback(now);
       });
+      waiting.add(id);
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => {
+      waiting.delete(id);
+      cancel(id);
+    };
   });
   await serve(page, { '/view.html': VIEW_PAGE });
   await page.goto('/view.html');
@@ -70,15 +82,11 @@ export async function openView(page: Page): Promise<void> {
 }
 
 /** Waits until the view stops drawing, and returns how many frames it has drawn in all. */
-export function settled(page: Page): Promise<number> {
-  return page.evaluate(async () => {
-    let before = -1;
-    while (before !== window.clock.frames) {
-      before = window.clock.frames;
-      await new Promise((done) => setTimeout(done, 300));
-    }
-    return before;
-  });
+export async function settled(page: Page): Promise<number> {
+  // The view asks for its next frame while it draws one, so none waiting means that it is done.
+  // Polled by time, because polling by frame would use the clock's frames.
+  await page.waitForFunction(() => window.clock.isIdle(), undefined, { polling: 20 });
+  return page.evaluate(() => window.clock.frames);
 }
 
 const VIEW_PAGE = `<!doctype html>
