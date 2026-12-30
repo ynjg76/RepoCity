@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { gitEnv } from '../src/extractor/extract';
 
 /** The exit status of a script that a signal stops is 128 plus the signal's number. */
-const EXIT_STATUS = { SIGINT: 130, SIGTERM: 143 } as const;
+const EXIT_STATUS = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 } as const;
 const SIGNALS = Object.keys(EXIT_STATUS) as (keyof typeof EXIT_STATUS)[];
 /** How much of git's error output is kept. */
 const MAX_STDERR = 4000;

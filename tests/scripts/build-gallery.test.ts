@@ -9,6 +9,7 @@ import {
   checkShowable,
   eachWithLimit,
   parseGalleryList,
+  replaceFolder,
 } from '../../scripts/build-gallery';
 import { decodeHistory } from '../../src/core/history';
 import { historyOf } from '../core/histories';
@@ -37,6 +38,7 @@ async function build(
   const code = await buildGallery({
     repos,
     outDir,
+    workDir: join(root, 'work'),
     cloneLimitMs,
     urlOf: (repo) => urls[repo] ?? pathToFileURL(join(root, 'no-such-repo')).href,
     log: (line) => void printed.push(line),
@@ -118,6 +120,17 @@ describe('buildGallery', () => {
     expect(readdirSync(join(root, 'public'))).toEqual(['gallery']);
   });
 
+  it('puts back the old gallery that a killed swap had moved aside', async () => {
+    const moved = join(root, 'work', 'old');
+    mkdirSync(moved, { recursive: true });
+    writeFileSync(join(moved, 'index.json'), '["old"]');
+
+    const { code, index } = await build(['o/gone'], {});
+
+    expect(code).toBe(1);
+    expect(index()).toEqual(['old']);
+  });
+
   it('replaces the whole old gallery, with a folder that all can read', async () => {
     const url = seed();
     const outDir = join(root, 'public', 'gallery');
@@ -145,6 +158,18 @@ describe('buildGallery', () => {
     expect(code).toBe(0);
     expect(printed).toContainEqual(expect.stringMatching(/^o\/empty: failed: .*no commits/));
     expect(readdirSync(folder)).toEqual([]);
+  });
+});
+
+describe('replaceFolder', () => {
+  it('puts the old folder back if the new one cannot take its place', () => {
+    const to = join(root, 'gallery');
+    mkdirSync(to);
+    writeFileSync(join(to, 'index.json'), 'old');
+
+    expect(() => replaceFolder(join(root, 'no-such-folder'), to, join(root, 'old'))).toThrow('ENOENT');
+
+    expect(readFileSync(join(to, 'index.json'), 'utf8')).toBe('old');
   });
 });
 
@@ -211,8 +236,8 @@ describe('the list of the gallery', () => {
     expect(parseGalleryList(list)).toHaveLength(10);
   });
 
-  it('keeps the built gallery out of git', () => {
-    const ignored = execFileSync('git', ['check-ignore', 'public/gallery', 'public/gallery-x1'], {
+  it('keeps the built gallery and its work folder out of git', () => {
+    const ignored = execFileSync('git', ['check-ignore', 'public/gallery', '.gallery-work/x'], {
       cwd: join(import.meta.dirname, '../..'),
       encoding: 'utf8',
       env: { PATH: process.env['PATH'] },

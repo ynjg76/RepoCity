@@ -148,6 +148,33 @@ for (const [width, height] of [
   });
 }
 
+test('keeps the city as large under a short list as under none', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await goHome(page, listOf([]));
+  const none = await cityOnScreen(page);
+
+  await goHome(page, listOf([entry(REPO, 0)]));
+  await page.reload();
+  await expect(links(page)).toHaveCount(1);
+  const short = await cityOnScreen(page);
+
+  expect(short.covered).toBe(0);
+  expect(short.open).toBeGreaterThan(0.9 * none.open);
+});
+
+test('shows part of the city on a small phone without scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await goHome(page);
+  await expect(links(page)).toHaveCount(10);
+
+  const city = await cityOnScreen(page);
+
+  expect(city.covered).toBe(0);
+  expect(city.open).toBeGreaterThan(600);
+  // And the list begins in view, so that it is clear there is more.
+  await expect(page.getByText('Ready to replay')).toBeInViewport();
+});
+
 test('backs the words once home has scrolled over the city', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await goHome(page);

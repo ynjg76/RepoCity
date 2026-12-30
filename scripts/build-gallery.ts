@@ -23,6 +23,8 @@ const CLONES_AT_ONCE = 2;
 export interface GalleryOptions {
   readonly repos: readonly string[];
   readonly outDir: string;
+  /** Where the gallery is put together: on the same disk as `outDir`, and not inside what is served. */
+  readonly workDir: string;
   /** Where to clone a repo from. */
   readonly urlOf: (repo: string) => string;
   readonly log: (line: string) => void;
@@ -115,10 +117,14 @@ async function buildOrReport(repo: string, folder: string, options: GalleryOptio
 
 /** Builds the gallery and returns the exit code: 1 only if no repo could be built. */
 export async function buildGallery(options: GalleryOptions): Promise<number> {
-  const { repos, outDir, log } = options;
+  const { repos, outDir, workDir, log } = options;
   mkdirSync(dirname(outDir), { recursive: true });
-  // Built beside the gallery, so that a crash never leaves a half-built one in its place.
-  const folder = mkdtempSync(`${outDir}-`);
+  mkdirSync(workDir, { recursive: true });
+  // Where the old gallery waits while the new one takes its place.
+  const old = join(workDir, 'old');
+  finishSwap(outDir, old);
+  // Built to one side, so that a crash never leaves a half-built gallery in its place.
+  const folder = mkdtempSync(join(workDir, 'gallery-'));
   const remove = () => rmSync(folder, { recursive: true, force: true });
   const forget = onInterrupt(remove);
   try {
@@ -131,7 +137,9 @@ export async function buildGallery(options: GalleryOptions): Promise<number> {
       return 1;
     }
     await writeFile(join(folder, 'index.json'), `${JSON.stringify(entries)}\n`);
-    replaceFolder(folder, outDir);
+    // A temporary folder is private, and a web server has to read this one.
+    chmodSync(folder, 0o755);
+    replaceFolder(folder, outDir, old);
     return 0;
   } finally {
     remove();
@@ -139,12 +147,23 @@ export async function buildGallery(options: GalleryOptions): Promise<number> {
   }
 }
 
-function replaceFolder(from: string, to: string): void {
-  // A temporary folder is private, and a web server has to read this one.
-  chmodSync(from, 0o755);
-  const old = `${from}-old`;
-  if (existsSync(to)) renameSync(to, old);
-  renameSync(from, to);
+/** Sets right a swap that was killed between its two steps. */
+function finishSwap(to: string, old: string): void {
+  if (!existsSync(old)) return;
+  if (existsSync(to)) rmSync(old, { recursive: true, force: true });
+  else renameSync(old, to);
+}
+
+/** Puts `from` where `to` is, by way of `old`. The old folder stays if the new one cannot move. */
+export function replaceFolder(from: string, to: string, old: string): void {
+  const hadOne = existsSync(to);
+  if (hadOne) renameSync(to, old);
+  try {
+    renameSync(from, to);
+  } catch (error) {
+    if (hadOne) renameSync(old, to);
+    throw error;
+  }
   rmSync(old, { recursive: true, force: true });
 }
 
@@ -153,6 +172,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   process.exitCode = await buildGallery({
     repos: parseGalleryList(await readFile(join(root, 'gallery.json'), 'utf8')),
     outDir: join(root, 'public', 'gallery'),
+    workDir: join(root, '.gallery-work'),
     urlOf: githubUrl,
     log: (line) => console.log(line),
   });

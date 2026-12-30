@@ -47,7 +47,7 @@ describe('withClone', () => {
     server.close();
   });
 
-  it.each(['SIGINT', 'SIGTERM'] as const)(
+  it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)(
     'deletes a half-made clone when stopped by %s',
     async (signal) => {
       // A server that never answers, so that the clone is still running when the signal comes.
@@ -76,7 +76,7 @@ describe('withClone', () => {
       await hungUp;
       server.close();
 
-      expect(status).toBe(signal === 'SIGINT' ? 130 : 143);
+      expect(status).toBe({ SIGINT: 130, SIGTERM: 143, SIGHUP: 129 }[signal]);
       expect(readdirSync(temporary).filter((name) => name.startsWith('repo-city-'))).toEqual([]);
     },
   );
