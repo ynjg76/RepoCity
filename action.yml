@@ -1,0 +1,15 @@
+name: Repo City
+description: Publishes the history of a repo to its repo-city branch, for Repo City to replay
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ^22.12.0
+        # Nothing is installed, so there is nothing to cache.
+        package-manager-cache: false
+    - run: node "$GITHUB_ACTION_PATH/action/repo-city.js" --repo "$GITHUB_REPOSITORY" --out "$RUNNER_TEMP/repo-city-history.json.gz"
+      shell: bash
+    - run: bash "$GITHUB_ACTION_PATH/action/publish.sh" "$RUNNER_TEMP/repo-city-history.json.gz"
+      shell: bash

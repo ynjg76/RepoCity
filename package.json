@@ -6,10 +6,10 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "repo-city": "dist-cli/cli.js"
+    "repo-city": "action/repo-city.js"
   },
   "files": [
-    "dist-cli"
+    "action/repo-city.js"
   ],
   "engines": {
     "node": ">=22.12"

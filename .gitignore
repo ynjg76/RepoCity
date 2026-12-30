@@ -5,5 +5,4 @@ test-results
 playwright-report
 .superpowers
 public/gallery
-dist-cli
 .gallery-work/

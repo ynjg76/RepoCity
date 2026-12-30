@@ -103,7 +103,7 @@ async function checkRepo(repoDir: string): Promise<void> {
   await gitText(repoDir, ['rev-parse', '--verify', '--quiet', 'HEAD']).catch((error: unknown) => {
     // With --quiet, status 1 means only that HEAD names no commit.
     if (error instanceof GitExit && error.status === 1) {
-      throw new ExtractError(`The repository has no commits: ${repoDir}`);
+      throw new ExtractError(`The repository has no commits yet. Make one first: ${repoDir}`);
     }
     throw error;
   });
