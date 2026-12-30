@@ -25,6 +25,8 @@ export interface CityView {
    */
   show(h: History): Promise<void>;
   setCommit(commit: number): void;
+  /** Shows the whole city again as it is now, such as after a jump to another commit. */
+  frame(): void;
   /** Dims everything but these files. An empty list ends that. */
   highlight(files: readonly number[]): void;
   /** Reports the file whose building was clicked, or null for a click beside every building. */
@@ -177,6 +179,10 @@ function drawingView(canvas: HTMLCanvasElement, renderer: WebGLRenderer): CityVi
     },
     setCommit(commit) {
       if (city?.setCommit(commit)) settle(city);
+      redraw();
+    },
+    frame() {
+      if (city) camera.frame(city.outline());
       redraw();
     },
     highlight(files) {

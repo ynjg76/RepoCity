@@ -193,7 +193,11 @@ export function createApp({ load, readFile, view, address, createPage }: AppPart
     const notices = isGone ? [...city.notices, COMMIT_IS_GONE] : city.notices;
 
     shown = { city: { ...city, notices }, commit };
-    if (commit !== latest) view.setCommit(commit);
+    if (commit !== latest) {
+      view.setCommit(commit);
+      // The first view was made for the latest commit, and this one can be taller.
+      view.frame();
+    }
     if (link?.camera) view.setCamera(link.camera);
     showCity();
     if (link?.camera) page.cameraMoved();

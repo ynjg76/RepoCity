@@ -229,6 +229,22 @@ test('follows rotation and resizing: backs the words where there is no room, and
   expect(await paintAroundPanels(page)).toBe(0);
 });
 
+/** Long files at the first commit, and short ones by the last, so that the old city is far taller. */
+const SHRUNK = townOf(
+  Array.from({ length: 900 }, (_, i) => {
+    const change = i % 4 === 0 ? 4000 : 40;
+    return [`part${i % 9}/${i}.js`, [0, change], [1, 40]] as const;
+  }),
+);
+
+test('frames the linked commit, not the latest one', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openCity(page, `${CITY}?at=${SHRUNK.commits[0]!.hash}`, ownerWith(SHRUNK));
+  await expect(slider(page)).toHaveValue('0');
+
+  expect((await cityOnScreen(page)).covered).toBe(0);
+});
+
 test('backs the words once the history has moved, since the city may have grown', async ({ page }) => {
   await openCity(page, CITY, ownerWith(TOWN));
   await expect(page.locator('main')).not.toHaveAttribute('data-moved');
