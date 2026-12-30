@@ -17,6 +17,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "preview": "vite preview",
     "build:cli": "vite build --config vite.cli.config.ts",
     "test": "vitest run",
     "coverage": "vitest run --coverage",

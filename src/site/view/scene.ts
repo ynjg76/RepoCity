@@ -7,9 +7,15 @@ import { idleView, replaceWithMessage } from './fallback';
 import { layOut } from './layOut';
 import { createPainter, type Progress } from './painter';
 import { readPalette } from './palette';
+import { readRoom } from './room';
 import { createStage } from './stage';
 
 export type { CameraPose } from './camera';
+
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
 
 export interface CityView {
   /**
@@ -25,6 +31,11 @@ export interface CityView {
   onPick(cb: (file: number | null) => void): void;
   /** Moves the camera to a building, if the file exists at the current commit. */
   focus(file: number): void;
+  /**
+   * Where the middle of a file's roof is now, in pixels from the top left of the canvas, which may
+   * be outside of it. Null if there is no such building, or if it is behind the camera.
+   */
+  roofOnScreen(file: number): Point | null;
   getCamera(): CameraPose;
   setCamera(p: CameraPose): void;
   /**
@@ -37,11 +48,6 @@ export interface CityView {
 }
 
 const MAX_PIXEL_RATIO = 2;
-/**
- * The height at the bottom of the window that the opening view leaves for the timeline. It is the
- * 48 px below the bar and the 44 px of its controls in styles.css, and a little air.
- */
-const TIMELINE_ROOM_PX = 96;
 /** Smaller screens, such as phones, get by with a quarter of the shadow map. */
 const LARGE_SCREEN_PX = 2000;
 
@@ -88,7 +94,7 @@ function drawingView(canvas: HTMLCanvasElement, renderer: WebGLRenderer): CityVi
     renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
     renderer.setSize(clientWidth, clientHeight, false);
     painter.resize(canvas.width, canvas.height);
-    camera.resize(clientWidth, clientHeight);
+    camera.resize(clientWidth, clientHeight, readRoom(canvas));
     if (!city) return;
     painter.redraw();
     // Resizing clears the canvas, so waiting for the next frame would flash.
@@ -162,8 +168,9 @@ function drawingView(canvas: HTMLCanvasElement, renderer: WebGLRenderer): CityVi
       stage.scene.add(city.group);
       city.setCommit(h.commits.length - 1);
       settle(city);
-      // A history with one commit has no timeline.
-      camera.frame(city.outline(), h.commits.length > 1 ? TIMELINE_ROOM_PX : 0);
+      // The page may have been arranged for this city since the last resize.
+      camera.resize(canvas.clientWidth, canvas.clientHeight, readRoom(canvas));
+      camera.frame(city.outline());
     },
     setCommit(commit) {
       if (city?.setCommit(commit)) settle(city);
@@ -178,6 +185,14 @@ function drawingView(canvas: HTMLCanvasElement, renderer: WebGLRenderer): CityVi
       const middle = city?.middleOf(file);
       if (middle) camera.focus(middle, reducedMotion.matches);
       redraw();
+    },
+    roofOnScreen(file) {
+      const roof = city?.roofOf(file);
+      if (!roof) return null;
+      camera.camera.updateMatrixWorld();
+      const { x, y, z } = roof.project(camera.camera);
+      if (z > 1) return null;
+      return { x: ((x + 1) / 2) * canvas.clientWidth, y: ((1 - y) / 2) * canvas.clientHeight };
     },
     getCamera: () => camera.getPose(),
     setCamera(p) {

@@ -10,7 +10,7 @@ export interface Era {
 }
 
 /** The files, as indexes into `History.files`, that one commit adds and removes. */
-interface Turnover {
+export interface Turnover {
   readonly added: number[];
   readonly removed: number[];
 }
@@ -51,8 +51,8 @@ function maxReserved(alive: number): number {
   return Math.max(MAX_RESERVED_RATIO * alive, alive + MIN_DEAD_PLOTS);
 }
 
-/** Lists what each commit adds and removes, so that eras need one pass over the commits. */
-function turnoverByCommit(h: History): readonly Turnover[] {
+/** Lists what each commit adds and removes, for passes over the commits in order. */
+export function turnoverByCommit(h: History): readonly Turnover[] {
   const turnovers = h.commits.map((): Turnover => ({ added: [], removed: [] }));
   h.files.forEach(({ changes }, file) => {
     let wasAlive = false;

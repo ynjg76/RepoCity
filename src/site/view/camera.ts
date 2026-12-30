@@ -1,6 +1,7 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { easing } from './motion';
+import type { Room } from './room';
 
 export interface CameraPose {
   readonly position: readonly [number, number, number];
@@ -14,10 +15,10 @@ const FIELD_OF_VIEW = 20;
  * with the highest x and z, so this looks from the opposite one, where the city is dense.
  */
 const FIRST_DIRECTION = new Vector3(-70, 58, -64).normalize();
-/** The first view fills this share of the window. */
+/** The first view fills this share of the free part of the window. */
 const FILL = 0.88;
-/** However low the window, no more of it than this is left free at the bottom. */
-const MOST_ROOM = 0.25;
+/** However small the window, no more of its height or width than this is left free. */
+const MOST_ROOM = 0.6;
 /** Never level with the table: seen from there, its far edge would show. */
 const LOWEST_ANGLE = MathUtils.degToRad(78);
 const MIN_DISTANCE = 14;
@@ -40,14 +41,12 @@ export interface Bounds {
 
 export interface CityCamera {
   readonly camera: PerspectiveCamera;
-  resize(width: number, height: number): void;
+  /** Centers the view in what `room` leaves of the window. */
+  resize(width: number, height: number, room: Room): void;
   /** Keeps the target inside `bounds`. Zooming out ends when a ball of radius `reach` fits. */
   limit(bounds: Bounds, reach: number): void;
-  /**
-   * Shows all the points from the default direction, also after a resize, until it is moved.
-   * They keep clear of the lowest `roomBelow` pixels.
-   */
-  frame(points: readonly Vector3[], roomBelow: number): void;
+  /** Shows all the points from the default direction, also after a resize, until it is moved. */
+  frame(points: readonly Vector3[]): void;
   /** Moves toward a point, keeping the compass direction. */
   focus(point: Vector3, snap: boolean): void;
   getPose(): CameraPose;
@@ -77,8 +76,8 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
   let reach = 0;
   /** What the first view shows, until something else moves the camera. */
   let framed: readonly Vector3[] = [];
-  let framedRoom = 0;
-  let viewHeight = 1;
+  /** The free shares of the window's width and height. */
+  let free = { across: 1, along: 1 };
   let goal: { readonly position: Vector3; readonly target: Vector3 } | undefined;
   /** The pose after the last step, or the one set since. */
   const known = { position: new Vector3(), target: new Vector3() };
@@ -124,15 +123,14 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
   };
 
   const applyDistances = () => {
-    const narrowest = Math.min(halfAngleTangent(camera), halfAngleTangent(camera) * camera.aspect);
-    controls.maxDistance = Math.max(MIN_DISTANCE, (1.5 * reach) / narrowest);
+    const { across, along } = edgesOf(camera, free);
+    controls.maxDistance = Math.max(MIN_DISTANCE, (1.5 * reach) / Math.min(across, along));
     camera.far = 20 * controls.maxDistance;
   };
 
   const reframe = () => {
     if (framed.length === 0) return;
-    const room = Math.min(framedRoom / viewHeight, MOST_ROOM);
-    const { position, target } = poseShowing(framed, camera, bounds.height, room);
+    const { position, target } = poseShowing(framed, edgesOf(camera, free), bounds.height);
     camera.position.copy(position);
     controls.target.copy(target);
     controls.update();
@@ -141,11 +139,14 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
 
   return {
     camera,
-    resize(width, height) {
+    resize(width, height, room) {
+      const across = freeSpace(width, room.left, room.right);
+      const along = freeSpace(height, room.top, room.bottom);
+      free = { across: across.share, along: along.share };
       camera.aspect = width / height;
-      viewHeight = height;
+      // Moves the picture, not the camera, which still looks at the middle of the city.
+      camera.setViewOffset(width, height, -across.shift, -along.shift, width, height);
       applyDistances();
-      camera.updateProjectionMatrix();
       reframe();
     },
     limit(nextBounds, nextReach) {
@@ -153,10 +154,9 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
       reach = nextReach;
       applyDistances();
     },
-    frame(points, roomBelow) {
+    frame(points) {
       goal = undefined;
       framed = points;
-      framedRoom = roomBelow;
       reframe();
     },
     focus(point, snap) {
@@ -213,50 +213,54 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
   };
 }
 
-function halfAngleTangent(camera: PerspectiveCamera): number {
-  return Math.tan(MathUtils.degToRad(camera.fov / 2));
+/** What two sides leave of a length: its share, and how far its middle is from the whole's. */
+function freeSpace(length: number, before: number, after: number) {
+  const scale = Math.min(1, (MOST_ROOM * length) / (before + after || 1));
+  return {
+    share: 1 - ((before + after) * scale) / length,
+    shift: ((before - after) * scale) / 2,
+  };
+}
+
+/** The tangents of the angles from the middle of the free space to its sides. */
+interface Edges {
+  readonly across: number;
+  readonly along: number;
+}
+
+function edgesOf(camera: PerspectiveCamera, free: Edges): Edges {
+  const tangent = Math.tan(MathUtils.degToRad(camera.fov / 2));
+  return { across: tangent * camera.aspect * free.across, along: tangent * free.along };
 }
 
 /**
- * The pose that shows all points as large as possible from the default direction, clear of the
- * lowest `room` of the window, which is a share of its height. They are always centered from left
- * to right. If the height decides the distance, they are also centered in the space above `room`.
+ * The pose that shows all points as large as possible from the default direction, centered.
  *
- * With axes along the camera's right, up, and back, a point (r, u, b) is inside the left and right
- * edges of the view if -(distance - b) * low <= r - shift <= (distance - b) * high, where low and
- * high are the tangents of those edges. Of all points, the one with the largest r + b * high
- * decides the right edge and the one with the largest -r + b * low the left one. Their sum gives
- * the distance, and then either one the shift.
+ * With axes along the camera's right, up, and back, a point (r, u, b) is between the left and right
+ * edges of the view if |r - shift| <= (distance - b) * edge, where edge is the tangent of the angle
+ * to either of them. Of all points, the one with the largest r + b * edge decides the right edge
+ * and the one with the largest -r + b * edge the left one. Half their sum gives the least distance,
+ * and half their difference the shift that centers them.
  */
-function poseShowing(
-  points: readonly Vector3[],
-  camera: PerspectiveCamera,
-  cityHeight: number,
-  room: number,
-) {
+function poseShowing(points: readonly Vector3[], { across, along }: Edges, cityHeight: number) {
   const back = FIRST_DIRECTION;
   const right = new Vector3(0, 1, 0).cross(back).normalize();
   const up = back.clone().cross(right);
-  const tangent = halfAngleTangent(camera);
 
-  const fit = (axis: Vector3, low: number, high: number) => {
-    const reachOf = (sign: number, edge: number) =>
+  const fit = (axis: Vector3, edge: number) => {
+    const reachOf = (sign: number) =>
       points.reduce(
         (most, p) => Math.max(most, sign * p.dot(axis) + p.dot(back) * edge),
         -Infinity,
       );
-    const [ahead, behind] = [reachOf(1, high), reachOf(-1, low)];
-    const distance = (ahead + behind) / (low + high);
-    return { distance, shift: ahead - distance * high };
+    const [ahead, behind] = [reachOf(1), reachOf(-1)];
+    return { distance: (ahead + behind) / (2 * edge), shift: (ahead - behind) / 2 };
   };
-  const side = tangent * FILL * camera.aspect;
-  const across = fit(right, side, side);
-  // Seen from the middle of the window, the space above the room starts `room` higher.
-  const half = FILL * (1 - room);
-  const along = fit(up, tangent * (half - room), tangent * (half + room));
-  const distance = Math.max(across.distance, along.distance, MIN_DISTANCE);
+  const horizontal = fit(right, FILL * across);
+  const vertical = fit(up, FILL * along);
+  const distance = Math.max(horizontal.distance, vertical.distance, MIN_DISTANCE);
 
-  const target = right.multiplyScalar(across.shift).addScaledVector(up, along.shift);
+  const target = right.multiplyScalar(horizontal.shift).addScaledVector(up, vertical.shift);
   const position = target.clone().addScaledVector(back, distance);
   // The same line of sight, but turning around the point on it that is nearest to the city's
   // vertical axis. Farther out, the bounds would push the target back and the city out of view.

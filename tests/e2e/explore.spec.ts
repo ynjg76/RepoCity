@@ -1,0 +1,669 @@
+import { gzipSync } from 'node:zlib';
+import { expect, type Page } from '@playwright/test';
+import { BINARY, DELETED, encodeHistory, type Change, type History } from '../../src/core/history';
+import { historyOf } from '../core/histories';
+import { colorsAt, historyUrl, openCity, ownerWith, serve, test, treeUrl } from './pages';
+
+const REPO = 'octo/town';
+const CITY = `/#/${REPO}`;
+const HASHES = ['a', 'b', 'c', 'd', 'e', 'f'].map((digit) => digit.repeat(40));
+
+/** One commit in the middle of each month from January 2020, and files in nine languages. */
+const TOWN = townOf([
+  ['lib/app.js', [0, 120], [2, 1076]],
+  ['lib/gone.py', [1, 40], [4, DELETED]],
+  ['lib/again.py', [0, 5], [1, DELETED], [3, 50], [5, 60]],
+  ['img/logo.png', [0, BINARY]],
+  ['docs/50% off?.md', [0, 1]],
+  ...['js', 'js', 'css', 'css', 'html', 'ts', 'rb', 'go', 'rs'].map(
+    (extension, i) => [`src/${i}.${extension}`, [0, 100 + i]] as const,
+  ),
+]);
+
+function townOf(files: readonly (readonly [path: string, ...changes: Change[]])[]): History {
+  const h = historyOf(6, files);
+  const commits = HASHES.map((hash, month) => ({ hash, time: Date.UTC(2020, month, 15) / 1000 }));
+  return { ...h, repo: REPO, commits };
+}
+
+const box = (page: Page) => page.getByRole('textbox', { name: 'GitHub repo' });
+const search = (page: Page) => page.getByRole('combobox', { name: 'Find a file' });
+const options = (page: Page) => page.getByRole('option');
+const details = (page: Page) => page.getByRole('group', { name: 'Selected building' });
+const slider = (page: Page) => page.getByRole('slider', { name: 'Commit' });
+const summary = (page: Page) => page.locator('.summary');
+const share = (page: Page) => page.getByRole('button', { name: 'Share' });
+const heading = (page: Page) => page.getByRole('heading', { level: 1 });
+const said = (page: Page) => page.getByRole('status');
+
+/** Selects the file that a search for its whole path finds. */
+async function visit(page: Page, path: string): Promise<void> {
+  await search(page).fill(path);
+  await search(page).press('Enter');
+  await expect(details(page)).toContainText(path);
+}
+
+/** Lets everything be drawn that follows from the last change. */
+const drawn = (page: Page) =>
+  page.evaluate(async () => {
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+  });
+
+/** Drops a file on the middle of the window, or stops while it is still held there. */
+async function drag(page: Page, name: string, content: Buffer, until: 'held' | 'dropped') {
+  await page.evaluate(
+    ([name, content, until]) => {
+      const transfer = new DataTransfer();
+      const bytes = Uint8Array.from(atob(content), (c) => c.charCodeAt(0));
+      transfer.items.add(new File([bytes], name));
+      const types = until === 'held' ? ['dragenter', 'dragover'] : ['dragenter', 'dragover', 'drop'];
+      const target = document.elementFromPoint(innerWidth / 2, innerHeight / 2)!;
+      for (const type of types) {
+        const init = { bubbles: true, cancelable: true, dataTransfer: transfer };
+        target.dispatchEvent(new DragEvent(type, init));
+      }
+    },
+    [name, content.toString('base64'), until] as const,
+  );
+}
+
+test.describe('home', () => {
+  test('says what this is, and asks nobody for anything', async ({ page }) => {
+    const requests: string[] = [];
+    page.on('request', (r) => requests.push(new URL(r.url()).pathname));
+    await serve(page);
+    await page.goto('/');
+
+    await expect(heading(page)).toHaveText('Repo City');
+    await expect(summary(page)).toContainText('GitHub repo');
+    await expect(box(page)).toBeVisible();
+    await expect(page.locator('.home .hint')).toHaveText('For example, expressjs/express');
+    await expect(page.locator('.home .file-line')).toContainText('drop a history file anywhere');
+    await expect(page.locator('.timeline, .search, .legend, .details')).toHaveCount(0);
+    await drawn(page);
+    expect(requests.filter((path) => path !== '/' && !path.startsWith('/assets/'))).toEqual([]);
+  });
+
+  test('opens a pasted repo', async ({ page }) => {
+    await serve(page, ownerWith(TOWN));
+    await page.goto('/');
+    await box(page).fill(`https://github.com/${REPO}`);
+    await box(page).press('Enter');
+
+    await expect(heading(page)).toHaveText('octo town');
+    await expect(summary(page)).toHaveText('13 files on 15 June 2020');
+    await expect(page).toHaveURL(/#\/octo\/town$/);
+    await expect(page).toHaveTitle('octo/town, Repo City');
+    await expect(said(page)).toContainText('octo/town: 13 files on 15 June 2020');
+    await expect(slider(page)).toHaveValue('5');
+  });
+
+  test('explains text that is not a repo, and stays', async ({ page }) => {
+    await serve(page);
+    await page.goto('/');
+    await box(page).fill('express');
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+
+    await expect(box(page)).toHaveAccessibleDescription(/not a GitHub repo.*owner\/name/i);
+    await expect(box(page)).toHaveAttribute('aria-invalid', 'true');
+    await expect(box(page)).toBeFocused();
+    await expect(said(page)).toContainText(/not a GitHub repo/i);
+    await box(page).fill('expressjs/express');
+    await expect(box(page)).toHaveAttribute('aria-invalid', 'false');
+  });
+});
+
+test.describe('errors', () => {
+  const limited = (headers: Record<string, string>) => ({ status: 403, headers, body: '{}' });
+  const cases = [
+    ['a missing or private repo', { status: 404 }, /could not be found, or it is private/],
+    ['a repo without commits', { status: 409 }, /no commits yet/],
+    ['a broken connection', 'offline', /could not be reached/],
+    [
+      'a used-up limit',
+      limited({
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(Date.UTC(2026, 11, 30, 14, 5) / 1000),
+      }),
+      /Try again at 2:05\sPM/,
+    ],
+  ] as const;
+
+  test.use({ timezoneId: 'UTC' });
+
+  for (const [name, answer, message] of cases) {
+    test(`explains ${name}, and offers the box`, async ({ page }) => {
+      await serve(page, { [historyUrl(REPO)]: { status: 404 }, [treeUrl(REPO)]: answer });
+      await page.goto(CITY);
+
+      await expect(summary(page)).toHaveText(message);
+      await expect(said(page)).toHaveText(message);
+      await expect(heading(page)).toHaveText('octo town');
+      await expect(box(page)).toHaveValue(REPO);
+      await expect(page.locator('.timeline, .search, .legend')).toHaveCount(0);
+    });
+  }
+
+  test('explains a repo that is too large, and opens the next one', async ({ page }) => {
+    const files = Array.from({ length: 30_001 }, (_, i) => [`${i}.js`, [0, 1]] as const);
+    await serve(page, { ...ownerWith({ ...townOf(files), repo: 'big/repo' }), ...ownerWith(TOWN) });
+    await page.goto('/#/big/repo');
+    await expect(summary(page)).toHaveText(/too large to draw.*30,?000.*another repo/i);
+
+    await box(page).fill(REPO);
+    await box(page).press('Enter');
+    await expect(summary(page)).toHaveText('13 files on 15 June 2020');
+  });
+
+  test('says what is loading', async ({ page }) => {
+    let answer = () => {};
+    await serve(page, ownerWith(TOWN));
+    await page.route(historyUrl(REPO), async (route) => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      await route.fallback();
+    });
+    await page.goto(CITY);
+
+    await expect(summary(page)).toHaveText('Loading its history');
+    await expect(said(page)).toHaveText('Loading octo/town');
+    await expect.poll(() => (answer(), page.locator('main').getAttribute('data-screen'))).toBe('city');
+  });
+});
+
+test.describe("today's city", () => {
+  const tree = (truncated: boolean) =>
+    JSON.stringify({
+      sha: HASHES[0],
+      truncated,
+      tree: [
+        { path: 'lib/app.js', type: 'blob', size: 35_000 },
+        { path: 'lib', type: 'tree' },
+        { path: 'README.md', type: 'blob', size: 70 },
+      ],
+    });
+  const today = { [historyUrl(REPO)]: { status: 404 }, [treeUrl(REPO)]: tree(false) };
+
+  test('says that it is of today and estimated, and how to turn on replay', async ({ page }) => {
+    await openCity(page, CITY, today);
+
+    await expect(summary(page)).toHaveText('Today, 2 files');
+    await expect(page.locator('.timeline')).toBeHidden();
+    await expect(page.getByText(/incomplete/i)).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /turn on replay/i })).toHaveAttribute(
+      'href',
+      'https://github.com/ynjg76/RepoCity#readme',
+    );
+    await visit(page, 'lib/app.js');
+    await expect(details(page)).toContainText('1,000 lines (estimated)');
+    await expect(details(page)).not.toContainText(/added|changed/i);
+    await expect(details(page).getByRole('link')).toHaveAttribute(
+      'href',
+      `https://github.com/${REPO}/blob/${HASHES[0]}/lib/app.js`,
+    );
+    await expect(page).toHaveURL(/#\/octo\/town\?cam=[-\d.,]+$/);
+  });
+
+  test('says so when GitHub cut the list short', async ({ page }) => {
+    await openCity(page, CITY, { ...today, [treeUrl(REPO)]: tree(true) });
+
+    await expect(page.locator('.notices')).toContainText(/incomplete/i);
+    await expect(said(page)).toContainText(/incomplete/i);
+  });
+
+  const v2 = encodeHistory(TOWN).replace('"v":1', '"v":2');
+  for (const [name, file, reason] of [
+    ['damaged', Buffer.from('{'), /is damaged, so this is today's city/],
+    ['newer', Buffer.from(v2), /needs a newer version/],
+    ['oversized', gzipSync(Buffer.alloc(101 * 1024 * 1024, ' ')), /is too large/],
+  ] as const) {
+    test(`replaces a ${name} history file, and says why`, async ({ page }) => {
+      await openCity(page, CITY, { ...today, [historyUrl(REPO)]: file });
+
+      await expect(summary(page)).toHaveText('Today, 2 files');
+      await expect(page.locator('.notices')).toHaveText(reason);
+      await expect(said(page)).toContainText(reason);
+    });
+  }
+});
+
+test.describe('the security policy', () => {
+  test.use({ breaksPolicy: true });
+
+  test('holds', async ({ page }) => {
+    await serve(page);
+    await page.goto('/');
+    const outcome = await page.evaluate(async () => {
+      const violations: string[] = [];
+      document.addEventListener('securitypolicyviolation', (event) => {
+        violations.push(event.effectiveDirective);
+      });
+      const script = document.createElement('script');
+      script.textContent = 'window.injected = true';
+      document.body.append(script);
+      const styled = document.createElement('div');
+      styled.setAttribute('style', 'color: red');
+      const image = new Image();
+      image.src = 'https://example.com/a.png';
+      await fetch('https://example.com/').catch(() => {});
+      await new Promise((done) => setTimeout(done));
+      return { violations: violations.sort(), injected: 'injected' in window };
+    });
+
+    expect(outcome.injected).toBe(false);
+    expect(outcome.violations).toEqual(
+      expect.arrayContaining(['connect-src', 'img-src', 'script-src-elem', 'style-src-attr']),
+    );
+    const policy = await page.locator('meta[http-equiv]').getAttribute('content');
+    expect(policy).not.toContain('unsafe');
+  });
+});
+
+test.describe('details', () => {
+  test('describe the clicked building at the shown commit', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    // Flying to a building puts it in the middle of the space that `--room` leaves.
+    await visit(page, 'lib/app.js');
+    await page.keyboard.press('Escape');
+    await expect(details(page)).toHaveCount(0);
+    await drawn(page);
+    await page.mouse.click((1280 - 250) / 2, (720 - 96) / 2);
+
+    await expect(details(page)).toContainText('lib/app.js');
+    await expect(details(page)).toContainText('JavaScript');
+    await expect(details(page)).toContainText('1,076 lines');
+    await expect(details(page)).toContainText('Added 15 January 2020');
+    await expect(details(page)).toContainText('Last changed 15 March 2020');
+    const link = details(page).getByRole('link', { name: /GitHub/ });
+    await expect(link).toHaveAttribute(
+      'href',
+      `https://github.com/${REPO}/blob/${HASHES[5]}/lib/app.js`,
+    );
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  test('follow the timeline, and close when the file is gone', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await visit(page, 'lib/again.py');
+    await expect(details(page)).toContainText('60 lines');
+    await expect(details(page)).toContainText('Added 15 April 2020');
+    await slider(page).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(details(page)).toContainText('50 lines');
+    await expect(details(page)).toContainText('Last changed 15 April 2020');
+    await expect(details(page).getByRole('link')).toHaveAttribute('href', new RegExp(HASHES[4]!));
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+
+    await expect(details(page)).toHaveCount(0);
+  });
+
+  test('encode odd names and know binary files', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await visit(page, 'docs/50% off?.md');
+    await expect(details(page)).toContainText('1 line');
+    await expect(details(page).getByRole('link')).toHaveAttribute(
+      'href',
+      `https://github.com/${REPO}/blob/${HASHES[5]}/docs/50%25%20off%3F.md`,
+    );
+    await visit(page, 'img/logo.png');
+    await expect(details(page)).toContainText('Binary file');
+  });
+
+  test('close on a click on nothing, and by their button', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await visit(page, 'lib/app.js');
+    await page.mouse.click(20, 500);
+    await expect(details(page)).toHaveCount(0);
+    await visit(page, 'lib/app.js');
+    await details(page).getByRole('button', { name: 'Close' }).click();
+
+    await expect(details(page)).toHaveCount(0);
+  });
+
+  for (const [width, height] of [[1280, 720], [320, 640], [390, 844], [844, 390]] as const) {
+    test(`stay in the window and off the timeline at ${width}x${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openCity(page, CITY, ownerWith(TOWN));
+      const bar = (await page.locator('.timeline').boundingBox())!;
+      const expectInside = async () => {
+        await drawn(page);
+        const card = (await page.locator('.details-card').boundingBox())!;
+        expect(card.x).toBeGreaterThanOrEqual(0);
+        expect(card.y).toBeGreaterThanOrEqual(0);
+        expect(card.x + card.width).toBeLessThanOrEqual(width);
+        expect(card.y + card.height).toBeLessThanOrEqual(bar.y);
+      };
+      for (const path of ['lib/app.js', 'src/0.js', 'img/logo.png']) {
+        await visit(page, path);
+        await expectInside();
+      }
+      await page.keyboard.press('Escape');
+      await visit(page, 'src/3.css');
+      // Drags the building toward each edge, and beyond some.
+      for (const [dx, dy] of [[0.4, 0], [-0.8, 0], [0.4, 0.3], [0, -0.7]] as const) {
+        const from = [width / 2, height * 0.45] as const;
+        await page.mouse.move(...from);
+        await page.mouse.down({ button: 'right' });
+        await page.mouse.move(from[0] + dx * width, from[1] + dy * height, { steps: 3 });
+        await page.mouse.up({ button: 'right' });
+        await expectInside();
+      }
+    });
+  }
+
+  test('point at their building while the camera moves', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await visit(page, 'lib/app.js');
+    await drawn(page);
+    const before = (await page.locator('.details-card').boundingBox())!;
+    await page.mouse.move(200, 600);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(300, 600, { steps: 4 });
+    await page.mouse.up({ button: 'right' });
+
+    // The ground follows the pointer, so the building has moved about as far.
+    await expect
+      .poll(async () => (await page.locator('.details-card').boundingBox())!.x - before.x)
+      .toBeGreaterThan(60);
+  });
+});
+
+test.describe('search', () => {
+  test('counts, lights up, and flies to the first match', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await drawn(page);
+    const grid = Array.from({ length: 400 }, (_, i) => {
+      return [0.2 + (0.5 * (i % 20)) / 20, 0.2 + (0.6 * Math.floor(i / 20)) / 20] as const;
+    });
+    const brightness = async () => {
+      await drawn(page);
+      const colors = await colorsAt(page, grid);
+      return colors.reduce((sum, rgb) => sum + Math.max(...rgb), 0) / colors.length;
+    };
+    const plain = await brightness();
+    await search(page).fill('LIB/');
+
+    // `lib/gone.py` is not there at the last commit.
+    await expect(page.locator('.match-count')).toHaveText('2 matches');
+    await expect(options(page)).toHaveText(['lib/again.py', 'lib/app.js']);
+    expect(await brightness()).toBeLessThan(0.8 * plain);
+    await search(page).press('Enter');
+    await expect(details(page)).toContainText('lib/again.py');
+    await expect(options(page)).toHaveCount(0);
+
+    await search(page).fill('');
+    await expect(page.locator('.match-count')).toHaveText('');
+    await page.keyboard.press('Escape');
+  });
+
+  test('ends the highlight when it is cleared', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await drawn(page);
+    const plain = await page.locator('canvas').screenshot();
+    await search(page).fill('app');
+    await drawn(page);
+    const dimmed = await page.locator('canvas').screenshot();
+    await search(page).press('Escape');
+    await expect(search(page)).toHaveValue('');
+    await expect(options(page)).toHaveCount(0);
+
+    expect(dimmed.equals(plain)).toBe(false);
+    const [before, after] = [plain, await page.locator('canvas').screenshot()].map((b) => b.length);
+    expect(Math.abs(before! - after!)).toBeLessThan(0.05 * before!);
+  });
+
+  test('chooses from the list by keyboard and by mouse', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await search(page).fill('.js');
+    await expect(options(page)).toHaveText(['lib/app.js', 'src/0.js', 'src/1.js']);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(options(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(search(page)).toHaveAttribute('aria-activedescendant', /./);
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('ArrowUp');
+    await expect(options(page).nth(2)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Enter');
+    await expect(details(page)).toContainText('src/1.js');
+
+    await search(page).fill('src');
+    await options(page).nth(3).click();
+    await expect(details(page)).toContainText('src/3.css');
+  });
+
+  test('says when nothing matches, and ignores the timeline keys', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await search(page).focus();
+    await page.keyboard.type('no such');
+    for (const key of ['Space', 'ArrowLeft', 'Home', 'Enter']) await page.keyboard.press(key);
+
+    await expect(page.locator('.match-count')).toHaveText('No matches');
+    await expect(search(page)).toHaveValue('no such ');
+    await expect(slider(page)).toHaveValue('5');
+    await expect(page.getByRole('button', { name: 'Play' })).toBeVisible();
+    await expect(details(page)).toHaveCount(0);
+  });
+
+  test('follows the timeline', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await search(page).fill('lib');
+    await expect(page.locator('.match-count')).toHaveText('2 matches');
+    await slider(page).focus();
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+
+    await expect(page.locator('.match-count')).toHaveText('3 matches');
+  });
+});
+
+test.describe('the legend', () => {
+  const rows = (page: Page) => page.getByRole('list', { name: 'Languages' }).getByRole('listitem');
+
+  test('shows six languages, then the rest', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+
+    await expect(rows(page)).toHaveText([
+      'JavaScript3', 'CSS2', 'Go1', 'HTML1', 'Markdown1', 'Other1',
+    ]);
+    await page.getByRole('button', { name: '4 more' }).click();
+    await expect(rows(page)).toHaveCount(10);
+    await page.getByRole('button', { name: 'Show fewer' }).click();
+    await expect(rows(page)).toHaveCount(6);
+  });
+
+  test('counts the files of the shown commit', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await slider(page).focus();
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowRight');
+
+    await expect(summary(page)).toHaveText('13 files on 15 February 2020');
+    await expect(rows(page).first()).toHaveText('JavaScript3');
+    await page.getByRole('button', { name: /more/ }).click();
+    await expect(rows(page).filter({ hasText: 'Python' })).toHaveText('Python1');
+  });
+});
+
+test.describe('links', () => {
+  test('share exactly what is seen', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openCity(page, CITY, ownerWith(TOWN));
+    await visit(page, 'lib/app.js');
+    await page.keyboard.press('Escape');
+    await search(page).fill('');
+    await slider(page).focus();
+    await page.keyboard.press('ArrowLeft');
+    await share(page).click();
+    await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
+    await expect(said(page)).toHaveText('Link copied');
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    expect(link).toMatch(new RegExp(`/#/octo/town\\?at=${HASHES[4]}&cam=[-\\d.]+(,[-\\d.]+){5}$`));
+    // The address follows by itself.
+    await expect(page).toHaveURL(link);
+    await drawn(page);
+    const sent = await colorsAt(page, SAMPLES);
+
+    const other = await context.newPage();
+    await openCity(other, link, ownerWith(TOWN));
+    await expect(slider(other)).toHaveValue('4');
+    await drawn(other);
+    const received = await colorsAt(other, SAMPLES);
+    const different = sent.filter((rgb, i) => rgb.some((v, c) => Math.abs(v - received[i]![c]!) > 24));
+    expect(different.length).toBeLessThan(SAMPLES.length * 0.03);
+    await expect(other).toHaveURL(link);
+  });
+
+  /** The middle of the window, where nothing but the city is. */
+  const SAMPLES = Array.from({ length: 400 }, (_, i) => {
+    return [0.3 + (0.4 * (i % 20)) / 20, 0.3 + (0.4 * Math.floor(i / 20)) / 20] as const;
+  });
+
+  test('can be copied by hand if the browser does not allow it', async ({ page }) => {
+    await page.addInitScript(() => {
+      navigator.clipboard.writeText = () => Promise.reject(new DOMException('', 'NotAllowedError'));
+    });
+    await openCity(page, CITY, ownerWith(TOWN));
+    await share(page).click();
+    const field = page.getByRole('textbox', { name: 'Link to this view' });
+
+    await expect(field).toBeFocused();
+    const { value, selected } = await field.evaluate((e: HTMLInputElement) => ({
+      value: e.value,
+      selected: e.value.slice(e.selectionStart!, e.selectionEnd!),
+    }));
+    expect(value).toMatch(/^http:\/\/localhost:\d+\/#\/octo\/town\?cam=/);
+    expect(selected).toBe(value);
+    await page.keyboard.press('Escape');
+    await expect(field).toHaveCount(0);
+  });
+
+  test('open at the latest commit, and say so, when theirs is gone', async ({ page }) => {
+    await openCity(page, `${CITY}?at=${'9'.repeat(40)}`, ownerWith(TOWN));
+
+    await expect(slider(page)).toHaveValue('5');
+    await expect(page.locator('.notices')).toContainText(/commit in this link/);
+  });
+
+  test('go back to the previous city', async ({ page }) => {
+    const other = { ...TOWN, repo: 'octo/village' };
+    await openCity(page, CITY, { ...ownerWith(TOWN), ...ownerWith(other) });
+    await page.keyboard.press('ArrowLeft');
+    await expect(page).toHaveURL(/at=/);
+    await page.getByRole('button', { name: 'Open another repo' }).click();
+    await expect(box(page)).toBeFocused();
+    await box(page).fill('octo/village');
+    await box(page).press('Enter');
+    await expect(heading(page)).toHaveText('octo village');
+    await expect(slider(page)).toHaveValue('5');
+    await page.goBack();
+
+    await expect(heading(page)).toHaveText('octo town');
+    await expect(slider(page)).toHaveValue('4');
+    await page.getByRole('link', { name: 'Repo City' }).click();
+    await expect(heading(page)).toHaveText('Repo City');
+    await expect(page.locator('.timeline')).toHaveCount(0);
+  });
+});
+
+test.describe('history files', () => {
+  const FILE = gzipSync(encodeHistory({ ...TOWN, repo: 'priv/ate' }));
+
+  for (const start of ['/', CITY]) {
+    test(`open when dropped at ${start}, without any request`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await serve(page, ownerWith(TOWN));
+      await page.goto(start);
+      await expect(page.locator('main')).toHaveAttribute('data-screen', /home|city/);
+      await drawn(page);
+      const requests: string[] = [];
+      page.on('request', (request) => requests.push(request.url()));
+      await drag(page, 'history.json.gz', FILE, 'held');
+      await expect(page.getByText('Drop the history file to open it')).toBeVisible();
+      await drag(page, 'history.json.gz', FILE, 'dropped');
+
+      await expect(heading(page)).toHaveText('priv ate');
+      await expect(page.locator('main')).toHaveAttribute('data-screen', 'city');
+      await expect(page.getByText('Drop the history file to open it')).toBeHidden();
+      await expect(share(page)).toHaveCount(0);
+      await visit(page, 'lib/app.js');
+      await expect(details(page).getByRole('link')).toHaveAttribute('href', /com\/priv\/ate\/blob/);
+      expect(new URL(page.url()).hash).toBe('');
+      // The script of the worker is part of the site, and is the only thing fetched again.
+      expect(requests.filter((url) => !url.includes('/assets/layout.worker'))).toEqual([]);
+    });
+  }
+
+  test('can be chosen instead, and explain what is wrong with them', async ({ page }) => {
+    await serve(page);
+    await page.goto('/');
+    const picker = page.locator('.home').getByLabel(/choose/i);
+    await picker.setInputFiles({ name: 'notes.txt', mimeType: '', buffer: Buffer.from('hello') });
+    await expect(summary(page)).toHaveText(/not a Repo City history file/);
+    await expect(heading(page)).toHaveText('notes.txt');
+    await picker.setInputFiles({ name: 'history.json.gz', mimeType: '', buffer: FILE });
+
+    await expect(heading(page)).toHaveText('priv ate');
+  });
+
+  test('show hostile names as plain text, without links', async ({ page }) => {
+    const evil = '<img src=x onerror="window.hacked=1">';
+    const h = { ...townOf([[`${evil}.js`, [0, 9]], ['../../login', [0, 9]]]), repo: evil };
+    await serve(page);
+    await page.goto('/');
+    await page.locator('.home').getByLabel(/choose/i).setInputFiles({
+      name: 'evil.json',
+      mimeType: '',
+      buffer: Buffer.from(encodeHistory(h)),
+    });
+
+    await expect(heading(page)).toHaveText(evil);
+    await visit(page, `${evil}.js`);
+    await expect(details(page).getByRole('link')).toHaveCount(0);
+    expect(await page.evaluate(() => 'hacked' in window)).toBe(false);
+    await expect(page.locator('img')).toHaveCount(0);
+  });
+});
+
+test.describe('small windows', () => {
+  for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [844, 390]] as const) {
+    test(`keep everything apart and the city in view at ${width}x${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openCity(page, CITY, ownerWith(TOWN));
+      const parts = ['.heading', '.tools', '.legend', '.timeline'];
+      const boxes = await Promise.all(
+        parts.map(async (part) => ({ part, ...(await page.locator(part).boundingBox())! })),
+      );
+      for (const a of boxes) {
+        expect(a.x, a.part).toBeGreaterThanOrEqual(0);
+        expect(a.y, a.part).toBeGreaterThanOrEqual(0);
+        expect(a.x + a.width, a.part).toBeLessThanOrEqual(width);
+        expect(a.y + a.height, a.part).toBeLessThanOrEqual(height);
+        for (const b of boxes.slice(boxes.indexOf(a) + 1)) {
+          const isApart =
+            a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+          expect(isApart, `${a.part} and ${b.part}`).toBe(true);
+        }
+      }
+      // The middle of the window belongs to the city, and turning it works.
+      const middle = await page.evaluate(
+        () => document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.tagName,
+      );
+      expect(middle).toBe('CANVAS');
+      for (const target of await page.locator('.tools').locator('a, button, input').filter({ visible: true }).all()) {
+        expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      }
+    });
+  }
+
+  test('fit home', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await serve(page);
+    await page.goto('/');
+    const heading = (await page.locator('.heading').boundingBox())!;
+
+    expect(heading.x).toBeGreaterThanOrEqual(0);
+    expect(heading.x + heading.width).toBeLessThanOrEqual(320);
+    expect(heading.y + heading.height).toBeLessThanOrEqual(640);
+  });
+});

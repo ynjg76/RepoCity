@@ -1,7 +1,8 @@
 import { gzipSync } from 'node:zlib';
-import type { Page } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 import { encodeHistory, type History } from '../../src/core/history';
 import type { CameraPose, CityView } from '../../src/site/view/scene';
+import { DEV_SITE } from './sites';
 
 declare global {
   interface Window {
@@ -23,23 +24,82 @@ declare global {
   }
 }
 
-/** Answers requests from `files` by path, and everything outside the dev server with a 404. */
-export async function serve(page: Page, files: Readonly<Record<string, string | Buffer>> = {}) {
-  const outside: string[] = [];
+/** What went wrong in the current test without anyone looking: requests and policy errors. */
+const surprises: string[] = [];
+
+/** Fails when the page asks for something that the test did not provide, or breaks its policy. */
+export const test = base.extend<{ breaksPolicy: boolean; noSurprises: void }>({
+  breaksPolicy: [false, { option: true }],
+  noSurprises: [
+    async ({ page, breaksPolicy }, use) => {
+      surprises.length = 0;
+      page.on('console', (message) => {
+        const isPolicyError = message.text().includes('Content Security Policy');
+        if (isPolicyError && !breaksPolicy) surprises.push(message.text());
+      });
+      await use();
+      expect(surprises).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+export type Answer =
+  | string
+  | Buffer
+  | 'offline'
+  | { readonly status: number; readonly headers?: Readonly<Record<string, string>>; readonly body?: string };
+
+/**
+ * Answers requests from `answers`: by path on the site itself, and by full address elsewhere.
+ * Nothing ever reaches the network. The site's gallery is empty unless `answers` has one.
+ */
+export async function serve(
+  page: Page,
+  answers: Readonly<Record<string, Answer>> = {},
+): Promise<void> {
   await page.route('**/*', (route) => {
     const { hostname, pathname, href } = new URL(route.request().url());
-    const body = files[pathname];
-    if (body !== undefined) return route.fulfill({ body, contentType: typeOf(pathname) });
-    if (hostname === 'localhost') return route.fallback();
-    outside.push(href);
-    return route.fulfill({ status: 404 });
+    const isSite = hostname === 'localhost';
+    const answer = answers[isSite ? pathname : href];
+    if (answer === undefined) {
+      if (isSite && !pathname.startsWith('/gallery/')) return route.fallback();
+      if (!isSite) surprises.push(`Request to ${href}`);
+      return route.fulfill({ status: 404 });
+    }
+    if (answer === 'offline') return route.abort();
+    const { status = 200, headers = {}, body } = isPlain(answer) ? { body: answer } : answer;
+    return route.fulfill({
+      status,
+      body,
+      contentType: typeOf(pathname),
+      headers: {
+        'access-control-allow-origin': '*',
+        'access-control-expose-headers': Object.keys(headers).join(', '),
+        ...headers,
+      },
+    });
   });
-  return { outside };
+}
+
+function isPlain(answer: Answer): answer is string | Buffer {
+  return typeof answer === 'string' || Buffer.isBuffer(answer);
 }
 
 function typeOf(pathname: string): string {
   if (pathname.endsWith('.html')) return 'text/html';
   return pathname.endsWith('.json') ? 'application/json' : 'application/octet-stream';
+}
+
+/** Where the site looks for a repo's own history file, and for its files of today. */
+export const historyUrl = (repo: string) =>
+  `https://raw.githubusercontent.com/${repo}/repo-city/history.json.gz`;
+export const treeUrl = (repo: string) =>
+  `https://api.github.com/repos/${repo}/git/trees/HEAD?recursive=1`;
+
+/** Serves a history from the owner's branch. */
+export function ownerWith(h: History): Readonly<Record<string, Answer>> {
+  return { [historyUrl(h.repo)]: gzipSync(encodeHistory(h)) };
 }
 
 /** Serves a history as the only one in the gallery. */
@@ -77,7 +137,7 @@ export async function openView(page: Page): Promise<void> {
     };
   });
   await serve(page, { '/view.html': VIEW_PAGE });
-  await page.goto('/view.html');
+  await page.goto(`${DEV_SITE}/view.html`);
   await page.waitForFunction(() => window.view !== undefined);
 }
 
@@ -101,6 +161,19 @@ const VIEW_PAGE = `<!doctype html>
   view.onPick((file) => window.picks.push(file));
   window.view = view;
 </script>`;
+
+/** Opens a repo's page and waits until its city is there. */
+export async function openCity(
+  page: Page,
+  address: string,
+  answers: Readonly<Record<string, Answer>>,
+): Promise<void> {
+  // Without animation, so that the tests see where things end up.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await serve(page, answers);
+  await page.goto(address);
+  await expect(page.locator('main')).toHaveAttribute('data-screen', 'city');
+}
 
 /** Colors of the page as it looks now, at points given as shares of its width and height. */
 export async function colorsAt(

@@ -1,5 +1,7 @@
 import { splitEras } from '../../core/eras';
 import type { History } from '../../core/history';
+import { dateOf } from '../words';
+import { create } from './dom';
 import { commitAt } from './playback';
 
 export interface Timeline {
@@ -14,14 +16,6 @@ export interface Timeline {
 const LONG_STEP = 100;
 /** The keys that a slider handles by itself. */
 const SLIDER_KEY = /^(Arrow|Page|Home|End)/;
-
-/** In UTC, so that everyone sees the same date for a commit. */
-const DATE = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
 
 /** A replay in progress. */
 interface Replay {
@@ -49,10 +43,9 @@ export function createTimeline(h: History, onCommit: (commit: number) => void): 
     range.value = String(commit);
     // The slider keeps the number within its ends.
     shown = range.valueAsNumber;
-    const time = h.commits[shown]!.time * 1000;
-    const text = DATE.format(time);
+    const { text, iso } = dateOf(h.commits[shown]!.time);
     date.textContent = text;
-    date.dateTime = new Date(time).toISOString().slice(0, 10);
+    date.dateTime = iso;
     range.setAttribute('aria-valuetext', text);
   }
 
@@ -194,13 +187,4 @@ function eraMarks(h: History): HTMLElement {
     marks.append(mark);
   }
   return marks;
-}
-
-function create<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className: string,
-): HTMLElementTagNameMap[K] {
-  const element = document.createElement(tag);
-  element.className = className;
-  return element;
 }

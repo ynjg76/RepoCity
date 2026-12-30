@@ -1,7 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { DELETED, type History } from '../../src/core/history';
 import { historyOf } from '../core/histories';
-import { colorsAt, galleryWith, serve } from './pages';
+import { colorsAt, galleryWith, openCity, serve, test } from './pages';
+import { DEV_SITE } from './sites';
 
 declare global {
   interface Window {
@@ -62,7 +63,7 @@ async function openTimeline(page: Page, h: History = LONG): Promise<void> {
     };
   });
   await serve(page, { '/timeline.html': PAGE });
-  await page.goto('/timeline.html');
+  await page.goto(`${DEV_SITE}/timeline.html`);
   await page.waitForFunction(() => typeof window.open === 'function');
   await page.evaluate((h) => (window.open as unknown as (h: History) => void)(h), h);
 }
@@ -455,12 +456,8 @@ test.describe('the timeline on the page', () => {
   });
   const isRoof = ([r, g, b]: readonly [number, number, number]) => r > 120 && g > 110 && b < 0.6 * g;
 
-  async function openPage(page: Page, h: History): Promise<void> {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await serve(page, galleryWith(h));
-    await page.goto('/');
-    await expect(page.locator('#status')).toHaveText('');
-  }
+  const openPage = (page: Page, h: History) =>
+    openCity(page, '/#/expressjs/express', galleryWith(h));
 
   const roofs = async (page: Page) => (await colorsAt(page, GRID)).filter(isRoof).length;
 

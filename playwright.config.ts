@@ -1,13 +1,17 @@
 import { defineConfig, devices } from '@playwright/test';
+import { DEV_SITE, SITE } from './tests/e2e/sites';
 
-const PORT = 5199;
+const portOf = (site: string) => new URL(site).port;
 
 export default defineConfig({
   testDir: 'tests/e2e',
   forbidOnly: Boolean(process.env['CI']),
-  use: { ...devices['Desktop Chrome'], baseURL: `http://localhost:${PORT}` },
-  webServer: {
-    command: `npm run dev -- --port ${PORT} --strictPort`,
-    url: `http://localhost:${PORT}`,
-  },
+  use: { ...devices['Desktop Chrome'], baseURL: SITE },
+  webServer: [
+    {
+      command: `npm run build && npm run preview -- --port ${portOf(SITE)} --strictPort`,
+      url: SITE,
+    },
+    { command: `npm run dev -- --port ${portOf(DEV_SITE)} --strictPort`, url: DEV_SITE },
+  ],
 });

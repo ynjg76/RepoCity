@@ -1,0 +1,223 @@
+/* What a city is explored with: the search, the legend, and the label of a building. */
+.search {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.match-count {
+  position: absolute;
+  right: 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.matches {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  max-height: calc(100dvh - 220px);
+  padding: 0;
+  overflow-y: auto;
+  background: var(--card);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 30%);
+  list-style: none;
+  text-shadow: none;
+  pointer-events: auto;
+}
+
+.matches li {
+  display: -webkit-box;
+  overflow: hidden;
+  padding: 7px 12px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.matches li:hover {
+  background: rgb(243 228 201 / 10%);
+}
+
+.matches li[aria-selected='true'] {
+  background: var(--ink);
+  color: var(--card);
+}
+
+.legend {
+  grid-area: 2 / 3;
+  align-self: end;
+  justify-self: end;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: 200px;
+  max-height: 100%;
+}
+
+.legend ul {
+  display: grid;
+  gap: 9px;
+  min-height: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 15px;
+  pointer-events: auto;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  line-height: 18px;
+}
+
+.legend b {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.legend .text-button {
+  justify-self: start;
+  margin-bottom: -13px;
+  padding-left: 23px;
+  color: var(--muted);
+}
+
+.swatch {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+/* On top of the city, with places given by details.ts. */
+.details {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+}
+
+.details-line {
+  position: absolute;
+  background: var(--ink);
+}
+
+.details-card {
+  position: absolute;
+  width: max-content;
+  max-width: 300px;
+  padding: 10px 44px 12px 14px;
+  background: var(--card);
+  font-size: 15px;
+  line-height: 1.4;
+  text-shadow: none;
+  pointer-events: auto;
+}
+
+.details-card strong {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.details-card p {
+  font-variant-numeric: tabular-nums;
+}
+
+.details-card p:empty {
+  display: none;
+}
+
+.details-card a {
+  display: inline-block;
+  margin-top: 6px;
+}
+
+.close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  background: none;
+}
+
+.close::before,
+.close::after {
+  content: '';
+  position: absolute;
+  top: 21px;
+  left: 15px;
+  width: 14px;
+  height: 2px;
+  background: var(--muted);
+  transform: rotate(45deg);
+}
+
+.close::after {
+  transform: rotate(-45deg);
+}
+
+.close:hover::before,
+.close:hover::after {
+  background: var(--ink);
+}
+
+@media (max-width: 600px) {
+  .search {
+    margin-top: 0;
+  }
+
+  .search label {
+    font-size: 14px;
+  }
+
+  .legend {
+    grid-area: 4 / 1;
+    justify-self: stretch;
+    width: auto;
+    max-height: 45vh;
+  }
+
+  .legend ul {
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 24px;
+    font-size: 13px;
+  }
+
+  .legend li {
+    gap: 8px;
+  }
+
+  .legend .text-button {
+    margin-bottom: -4px;
+    padding-left: 0;
+    font-size: 13px;
+  }
+
+  /* Pointing would leave no space for the city, so the card stands in for the legend. */
+  .details-line {
+    display: none;
+  }
+
+  .details-card {
+    right: 16px;
+    bottom: calc(92px + env(safe-area-inset-bottom));
+    left: 16px;
+    width: auto;
+    max-width: none;
+    transform: none !important;
+  }
+}

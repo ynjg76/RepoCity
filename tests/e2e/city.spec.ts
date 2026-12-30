@@ -1,7 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { DELETED, type History } from '../../src/core/history';
 import { historyOf } from '../core/histories';
-import { colorsAt, galleryWith, openView, serve, settled } from './pages';
+import { colorsAt, galleryWith, openCity, openView, serve, settled, test } from './pages';
 
 /** 60 JavaScript files in two folders. File 0 is there from the start and goes in commit 2. */
 const FIXTURE: History = {
@@ -83,8 +83,10 @@ async function loseContext(page: Page): Promise<void> {
   });
 }
 
+const ADDRESS = '/#/expressjs/express';
+
 test.describe('the page', () => {
-  test('draws the city, without errors or requests to other sites', async ({ page }) => {
+  test('draws the city without errors', async ({ page }) => {
     const problems: string[] = [];
     page.on('console', (m) => {
       // Taking the screenshots below causes this one.
@@ -92,10 +94,7 @@ test.describe('the page', () => {
       if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text());
     });
     page.on('pageerror', (error) => problems.push(error.message));
-    const { outside } = await serve(page, galleryWith(FIXTURE));
-
-    await page.goto('/');
-    await expect(page.locator('#status')).toHaveText('');
+    await openCity(page, ADDRESS, galleryWith(FIXTURE));
 
     await expect(async () => {
       const [table, ...city] = await colorsAt(page, [[0.01, 0.01], ...MIDDLE]);
@@ -106,42 +105,50 @@ test.describe('the page', () => {
       expect(isWood(table!)).toBe(false);
     }).toPass();
     expect(problems).toEqual([]);
-    expect(outside).toEqual([]);
   });
 
-  test('reads the repo from the address and says why it cannot be shown', async ({ page }) => {
-    const { outside } = await serve(page);
-    await page.goto('/#/someone/nothing');
+  /** What only makes sense while a city can be seen. */
+  async function expectNoControls(page: Page): Promise<void> {
+    await expect(page.getByRole('heading', { name: 'expressjs express' })).toBeVisible();
+    await expect(page.locator('.timeline, .search, .legend, .details')).toHaveCount(0);
+    await expect(page.locator('canvas')).toHaveCount(0);
+  }
 
-    await expect(page.getByRole('status')).toHaveText(
-      'This repo could not be found, or it is private.',
-    );
-    expect(outside.some((url) => url.includes('someone/nothing'))).toBe(true);
-  });
-
-  test('says so when there is no WebGL', async ({ page }) => {
+  test('says so when there is no WebGL, and shows no controls', async ({ page }) => {
     await page.addInitScript(() => {
       HTMLCanvasElement.prototype.getContext = () => null;
     });
-    await serve(page, galleryWith(FIXTURE));
-    await page.goto('/');
+    await openCity(page, ADDRESS, galleryWith(FIXTURE));
 
     await expect(page.getByRole('alert')).toContainText('WebGL');
-    await expect(page.locator('canvas')).toHaveCount(0);
+    await expectNoControls(page);
+  });
+
+  test('puts the controls away when the graphics context is lost', async ({ page }) => {
+    await openCity(page, ADDRESS, galleryWith(FIXTURE));
+    await page.getByRole('combobox').fill('1.js');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.timeline, .search, .legend, .details')).toHaveCount(4);
+    await loseContext(page);
+
+    await expect(page.getByRole('alert')).toContainText('Reload the page');
+    await expectNoControls(page);
   });
 
   test('shows one message when the graphics context is lost during a load', async ({ page }) => {
     await serve(page, galleryWith(FIXTURE));
+    await page.goto('/');
+    await expect(page.locator('main')).toHaveAttribute('data-screen', 'home');
     const isLayingOut = new Promise<void>((resolve) => {
       // Never answered, so the load is still going on when the context is lost.
-      void page.route('**/layout.worker.ts*', () => resolve());
+      void page.route('**/layout.worker*', () => resolve());
     });
-    await page.goto('/');
+    await page.evaluate((address) => location.assign(address), ADDRESS);
     await isLayingOut;
     await loseContext(page);
 
     await expect(page.getByRole('alert')).toContainText('Reload the page');
-    await expect(page.locator('#status')).toHaveText('');
+    await expectNoControls(page);
   });
 });
 
