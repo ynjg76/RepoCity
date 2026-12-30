@@ -1,6 +1,20 @@
 import { expect, type Page } from '@playwright/test';
+import { DELETED } from '../../src/core/history';
 import { historyUrl, openCity, ownerWith, serve, test, treeUrl } from './pages';
-import { box, CITY, details, drawn, heading, REPO, search, slider, TOWN, townOf, visit } from './town';
+import {
+  box,
+  CITY,
+  details,
+  drawn,
+  heading,
+  MANY_EXTENSIONS,
+  REPO,
+  search,
+  slider,
+  TOWN,
+  townOf,
+  visit,
+} from './town';
 
 const playButton = (page: Page) => page.getByRole('button', { name: /^(Play|Pause)$/ });
 const opener = (page: Page) => page.getByRole('button', { name: 'Open another repo' });
@@ -124,6 +138,78 @@ test('is left alone when it was nowhere, or on something that stays', async ({ p
   await page.evaluate((address) => (location.hash = address), CITY.slice(1));
   await expect(page.locator('main')).toHaveAttribute('data-screen', 'city');
   await expect(home).toBeFocused();
+});
+
+test.describe('when the window is resized', () => {
+  /** In thirty languages until the last commit, which leaves too few for a button to list more. */
+  const SHED = townOf(
+    MANY_EXTENSIONS.map((extension, i) => {
+      const path = `part${i % 5}/${i}.${extension}`;
+      return i < 3 ? ([path, [0, 90]] as const) : ([path, [0, 90], [5, DELETED]] as const);
+    }),
+  );
+  const list = (page: Page) => page.getByRole('list', { name: 'Languages' });
+  const fewer = (page: Page) => page.getByRole('button', { name: 'Show fewer' });
+  const HOLDERS = { 'the list of languages': list, '"Show fewer"': fewer, 'the search': search };
+  /** How far the list and the page are scrolled. */
+  const scrolledBy = (page: Page) =>
+    page.evaluate(() =>
+      ['.legend ul', '.above'].map((part) => document.querySelector(part)!.scrollTop),
+    );
+  /** Opens the whole list at a commit, and scrolls both it and the page some way. */
+  const openList = async (page: Page, commit: string) => {
+    await openCity(page, CITY, ownerWith(SHED));
+    await slider(page).fill(commit);
+    await page.getByRole('button', { name: '24 more' }).click();
+    await page.evaluate(() => {
+      document.querySelector('.above')!.scrollTop = 1000;
+      document.querySelector('.legend ul')!.scrollTop = 101;
+    });
+  };
+  const shrink = async (page: Page) => {
+    const { width, height } = page.viewportSize()!;
+    await page.setViewportSize({ width: width - 20, height: height - 20 });
+    await drawn(page);
+  };
+
+  for (const [width, height] of [[903, 707], [650, 330]] as const) {
+    for (const [name, holder] of Object.entries(HOLDERS)) {
+      test(`stays on ${name}, and nothing scrolls, at ${width}x${height}`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await openList(page, '3');
+        await holder(page).evaluate((element: HTMLElement) => {
+          element.focus({ preventScroll: true });
+          const count = () => (document.body.dataset['moves'] += '1');
+          document.body.dataset['moves'] = '';
+          for (const type of ['focusin', 'focusout']) document.addEventListener(type, count);
+        });
+        const before = await scrolledBy(page);
+        expect(before[0]).toBe(101);
+        expect(before[1]! > 0).toBe(height < 400);
+
+        await shrink(page);
+
+        await expect(holder(page)).toBeFocused();
+        // Moving the focus away and back would have it read out again.
+        await expect(page.locator('body')).toHaveAttribute('data-moves', '');
+        expect(await scrolledBy(page)).toEqual(before);
+      });
+    }
+  }
+
+  test('stays on the list, which End then scrolls instead of the date', async ({ page }) => {
+    await page.setViewportSize({ width: 903, height: 707 });
+    await openList(page, '3');
+    const last = list(page).getByRole('listitem').last();
+    await list(page).focus();
+    await shrink(page);
+    await expect(last).not.toBeInViewport();
+
+    await page.keyboard.press('End');
+
+    await expect(last).toBeInViewport({ ratio: 0.98 });
+    await expect(slider(page)).toHaveValue('3');
+  });
 });
 
 test.describe('on a touch screen', () => {

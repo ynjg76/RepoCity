@@ -72,7 +72,7 @@
 }
 
 /* The whole list can be of any length, so it scrolls by itself, with some four rows in view or more. */
-.legend:has([aria-expanded='true']) {
+.legend:not([data-folded]):has([aria-expanded='true']) {
   min-height: 124px;
 }
 
@@ -209,7 +209,7 @@
   }
 
   /* Leaves some of the city in view. */
-  .legend:has([aria-expanded='true']) {
+  .legend:not([data-folded]):has([aria-expanded='true']) {
     max-height: min(100% - var(--apart), 45vh);
   }
 

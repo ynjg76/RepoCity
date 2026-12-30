@@ -10,7 +10,10 @@ export interface Legend {
   show(counts: readonly LanguageCount[]): void;
   /** Whether the visitor has asked for the whole list. */
   isWhole(): boolean;
-  /** Shortens the list for a moment, and returns what brings the whole one back as it was. */
+  /**
+   * Gives the legend the size that it has with the short list, to be measured, and returns what
+   * brings the size back. Whatever has the focus keeps it.
+   */
   fold(): () => void;
 }
 
@@ -18,12 +21,13 @@ export function createLegend(): Legend {
   const list = create('ul');
   list.setAttribute('aria-label', 'Languages');
   let isWhole = false;
+  let isFolded = false;
   let counts: readonly LanguageCount[] = [];
-  const setWhole = (next: boolean) => {
-    isWhole = next;
+  const more = createButton('text-button', '', () => {
+    isWhole = !isWhole;
     render();
-  };
-  const more = createButton('text-button', '', () => setWhole(!isWhole));
+  });
+  const element = create('section', 'legend', list, more);
   const rows: ReturnType<typeof createRow>[] = [];
 
   function render(): void {
@@ -39,23 +43,31 @@ export function createLegend(): Legend {
     // The whole list can scroll by itself, for which some browsers need it to have the focus.
     if (isWhole) list.tabIndex = 0;
     else list.removeAttribute('tabindex');
-    more.hidden = counts.length <= FEW;
+    const hasMore = counts.length > FEW;
+    more.hidden = !hasMore && !isFolded;
     more.setAttribute('aria-expanded', String(isWhole));
     setText(more, isWhole ? 'Show fewer' : `${counts.length - FEW} more`);
+
+    element.toggleAttribute('data-folded', isFolded);
+    rows.forEach((row, i) => (row.element.hidden = isFolded && i >= FEW));
+    // Hiding the button would take the focus from it, so then it only leaves its place.
+    more.style.position = isFolded && !hasMore ? 'fixed' : '';
   }
 
   return {
-    element: create('section', 'legend', list, more),
+    element,
     show(next) {
       counts = next;
       render();
     },
     isWhole: () => isWhole,
     fold() {
-      const [wasWhole, { scrollTop }] = [isWhole, list];
-      setWhole(false);
+      const { scrollTop } = list;
+      isFolded = true;
+      render();
       return () => {
-        setWhole(wasWhole);
+        isFolded = false;
+        render();
         list.scrollTop = scrollTop;
       };
     },
