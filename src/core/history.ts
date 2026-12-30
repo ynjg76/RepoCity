@@ -6,7 +6,7 @@ export const BINARY = -2;
 const VERSION = 1;
 export const MAX_FILES = 200_000;
 /** SHA-1 or SHA-256 object name. */
-const HASH_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
+export const HASH_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 
 /** `commit` indexes `History.commits`; `lines` is a count, `DELETED`, or `BINARY`. */
 export type Change = readonly [commit: number, lines: number];

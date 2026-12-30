@@ -1,0 +1,358 @@
+import { gzipSync } from 'node:zlib';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { decodeHistory, encodeHistory, type History } from '../../../src/core/history';
+import { loadCity } from '../../../src/site/data/loadCity';
+
+const INDEX = '/gallery/index.json';
+const GALLERY_FILE = '/gallery/o-r.json.gz';
+const OWNER_FILE = 'https://raw.githubusercontent.com/o/r/repo-city/history.json.gz';
+const TREE = 'https://api.github.com/repos/o/r/git/trees/HEAD?recursive=1';
+const SHA = 'b'.repeat(40);
+
+const stored: History = {
+  repo: 'someone/else',
+  generatedAt: 5,
+  commits: [{ hash: 'a'.repeat(40), time: 1 }],
+  files: [{ path: 'a.ts', changes: [[0, 3]] }],
+};
+
+type Route = () => Response | Promise<Response>;
+
+/** Answers from `routes`; anything else is a 404. */
+function fakeFetch(routes: Record<string, Route>) {
+  const calls: { url: string; init?: RequestInit }[] = [];
+  const fetchFn = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, init });
+    return routes[url]?.() ?? new Response('missing', { status: 404 });
+  }) as typeof fetch;
+  return { fetchFn, calls, urls: () => calls.map((call) => call.url) };
+}
+
+const json = (value: unknown, init?: ResponseInit): Route => () =>
+  new Response(JSON.stringify(value), init);
+const file = (text: string): Route => () => new Response(new Uint8Array(gzipSync(text)));
+const status = (code: number, headers?: Record<string, string>): Route => () =>
+  new Response('no', { status: code, headers });
+const offline: Route = () => Promise.reject(new TypeError('Failed to fetch'));
+
+const goodFile = file(encodeHistory(stored));
+const index = json([{ repo: 'O/R', file: 'o-r.json.gz', commits: 1, files: 1 }]);
+const blob = (path: string, size: number) => ({ path, type: 'blob', size });
+const tree = json({ sha: SHA, tree: [blob('a.ts', 70)], truncated: false });
+
+const load = (fetchFn: typeof fetch, signal = new AbortController().signal) =>
+  loadCity('o', 'r', signal, fetchFn);
+
+afterEach(() => vi.useRealTimers());
+
+describe('loadCity source order', () => {
+  it('uses the gallery without asking GitHub, matching names in any case', async () => {
+    const fake = fakeFetch({ [INDEX]: index, [GALLERY_FILE]: goodFile });
+
+    const result = await load(fake.fetchFn);
+
+    expect(result).toEqual({
+      kind: 'replay',
+      source: 'gallery',
+      history: { ...stored, repo: 'o/r' },
+    });
+    expect(fake.urls()).toEqual([INDEX, GALLERY_FILE]);
+  });
+
+  it('tries the owner file on a gallery miss', async () => {
+    const fake = fakeFetch({ [INDEX]: json([]), [OWNER_FILE]: goodFile });
+
+    const result = await load(fake.fetchFn);
+
+    expect(result).toMatchObject({ kind: 'replay', source: 'owner', history: { repo: 'o/r' } });
+    expect(fake.urls()).toEqual([INDEX, OWNER_FILE]);
+  });
+
+  it('tries the file tree when the owner has no file', async () => {
+    const fake = fakeFetch({ [TREE]: tree });
+
+    const result = await load(fake.fetchFn);
+
+    expect(result).toMatchObject({ kind: 'today', incomplete: false });
+    expect(result).not.toHaveProperty('notice');
+    expect(fake.urls()).toEqual([INDEX, OWNER_FILE, TREE]);
+    expect(new Headers(fake.calls[2]?.init?.headers).get('Accept')).toBe(
+      'application/vnd.github+json',
+    );
+  });
+
+  it('tries the owner file when the listed gallery file is gone', async () => {
+    const fake = fakeFetch({ [INDEX]: index, [OWNER_FILE]: goodFile });
+
+    await expect(load(fake.fetchFn)).resolves.toMatchObject({ source: 'owner' });
+  });
+
+  it('encodes owner and repo', async () => {
+    const fake = fakeFetch({});
+
+    await loadCity('a b', 'c?d#e/f', new AbortController().signal, fake.fetchFn);
+
+    expect(fake.urls().slice(1)).toEqual([
+      'https://raw.githubusercontent.com/a%20b/c%3Fd%23e%2Ff/repo-city/history.json.gz',
+      'https://api.github.com/repos/a%20b/c%3Fd%23e%2Ff/git/trees/HEAD?recursive=1',
+    ]);
+  });
+});
+
+describe('gallery index', () => {
+  it('is fetched once', async () => {
+    const fake = fakeFetch({ [INDEX]: index, [GALLERY_FILE]: goodFile });
+
+    await Promise.all([load(fake.fetchFn), load(fake.fetchFn)]);
+    await load(fake.fetchFn);
+
+    expect(fake.urls().filter((url) => url === INDEX)).toHaveLength(1);
+  });
+
+  it('is fetched again after a failure', async () => {
+    let attempts = 0;
+    const fake = fakeFetch({
+      [INDEX]: () => (++attempts === 1 ? offline() : index()),
+      [GALLERY_FILE]: goodFile,
+      [TREE]: tree,
+    });
+
+    await expect(load(fake.fetchFn)).resolves.toMatchObject({ kind: 'today' });
+    await expect(load(fake.fetchFn)).resolves.toMatchObject({ source: 'gallery' });
+  });
+
+  it.each<[string, Route]>([
+    ['not JSON', () => new Response('<html>')],
+    ['not a list', json({ repo: 'o/r' })],
+    ['a server error', status(500)],
+    ['bad entries', json([null, 3, { repo: 'o/r' }, { repo: 1, file: 'x.json.gz' }])],
+    ['a path outside the gallery', json([{ repo: 'o/r', file: '../o-r.json.gz' }])],
+    ['a full URL', json([{ repo: 'o/r', file: 'https://evil.test/x.json.gz' }])],
+  ])('counts as empty when it is %s', async (_name, route) => {
+    const fake = fakeFetch({ [INDEX]: route, [TREE]: tree });
+
+    const result = await load(fake.fetchFn);
+
+    expect(result).toMatchObject({ kind: 'today' });
+    expect(result).not.toHaveProperty('notice');
+    expect(fake.urls()).toEqual([INDEX, OWNER_FILE, TREE]);
+  });
+});
+
+describe("today's city", () => {
+  it("builds today's city", async () => {
+    vi.useFakeTimers({ now: 1_700_000_000_500, toFake: ['Date'] });
+    const fake = fakeFetch({
+      [TREE]: json({
+        sha: SHA,
+        truncated: false,
+        tree: [
+          { path: 'src', type: 'tree' },
+          { path: 'vendor', type: 'commit' },
+          blob('src/big.ts', 3500),
+          blob('empty', 0),
+          blob('__proto__', 36),
+        ],
+      }),
+    });
+
+    const result = await load(fake.fetchFn);
+
+    expect(result).toEqual({
+      kind: 'today',
+      incomplete: false,
+      history: {
+        repo: 'o/r',
+        generatedAt: 1_700_000_000,
+        commits: [{ hash: SHA, time: 1_700_000_000 }],
+        files: [
+          { path: 'src/big.ts', changes: [[0, 100]] },
+          { path: 'empty', changes: [[0, 0]] },
+          { path: '__proto__', changes: [[0, 2]] },
+        ],
+      },
+    });
+  });
+
+  it('skips entries that do not fit', async () => {
+    const fake = fakeFetch({
+      [TREE]: json({
+        sha: SHA,
+        tree: [
+          null,
+          'blob',
+          blob('', 1),
+          { type: 'blob', size: 1 },
+          { path: 7, type: 'blob', size: 1 },
+          { path: 'no-size', type: 'blob' },
+          blob('negative', -1),
+          blob('fraction', 1.5),
+          { path: 'text-size', type: 'blob', size: '10' },
+          blob('ok', 35),
+          blob('ok', 70),
+        ],
+      }),
+    });
+
+    const result = await load(fake.fetchFn);
+
+    if (result.kind !== 'today') throw new Error(result.kind);
+    expect(result.history.files).toEqual([{ path: 'ok', changes: [[0, 1]] }]);
+    expect(decodeHistory(encodeHistory(result.history))).toEqual(result.history);
+  });
+
+  it('reports an incomplete tree', async () => {
+    const fake = fakeFetch({ [TREE]: json({ sha: SHA, tree: [], truncated: true }) });
+
+    await expect(load(fake.fetchFn)).resolves.toMatchObject({ incomplete: true });
+  });
+
+  it.each<[string, Route]>([
+    ['not JSON', () => new Response('<html>')],
+    ['null', json(null)],
+    ['missing its tree', json({ sha: SHA })],
+    ['carrying a bad hash', json({ sha: 'nope', tree: [] })],
+    ['a server error', status(500)],
+  ])('reports a network error for a response that is %s', async (_name, route) => {
+    const fake = fakeFetch({ [TREE]: route });
+
+    await expect(load(fake.fetchFn)).resolves.toEqual({ kind: 'error', reason: 'network' });
+  });
+});
+
+describe('falls back when a history file is bad', () => {
+  const damaged = "This repo's history file is damaged, so this is today's city.";
+  const newer =
+    "This repo's history file needs a newer version of Repo City, so this is today's city.";
+  const large = "This repo's history file is too large, so this is today's city.";
+  const unavailable = "This repo's history file could not be downloaded, so this is today's city.";
+  const tooManyFiles = JSON.stringify({
+    v: 1,
+    repo: 'o/r',
+    generatedAt: 1,
+    commits: [[SHA, 1]],
+    files: Array.from({ length: 200_001 }, () => 0),
+  });
+
+  it.each<[string, Route, string]>([
+    ['damaged', file('not json'), damaged],
+    ['newer', file('{"v":2}'), newer],
+    ['too large', file(tooManyFiles), large],
+    ['behind a server error', status(500), unavailable],
+    ['unreachable', offline, unavailable],
+  ])('when the owner file is %s', async (_name, route, notice) => {
+    const fake = fakeFetch({ [OWNER_FILE]: route, [TREE]: tree });
+
+    await expect(load(fake.fetchFn)).resolves.toMatchObject({ kind: 'today', notice });
+  });
+
+  it('goes straight to today when the gallery file is bad', async () => {
+    const fake = fakeFetch({ [INDEX]: index, [GALLERY_FILE]: file('{'), [TREE]: tree });
+
+    await expect(load(fake.fetchFn)).resolves.toMatchObject({ kind: 'today', notice: damaged });
+    expect(fake.urls()).toEqual([INDEX, GALLERY_FILE, TREE]);
+  });
+
+  it("returns today's error when that fails too", async () => {
+    const fake = fakeFetch({ [OWNER_FILE]: file('{'), [TREE]: status(404) });
+
+    await expect(load(fake.fetchFn)).resolves.toEqual({ kind: 'error', reason: 'not-found' });
+  });
+});
+
+describe('maps errors', () => {
+  const error = async (route: Route) => load(fakeFetch({ [TREE]: route }).fetchFn);
+
+  it.each<[number, string]>([
+    [404, 'not-found'],
+    [403, 'not-found'],
+    [409, 'empty'],
+  ])('maps %i to %s', async (code, reason) => {
+    await expect(error(status(code))).resolves.toEqual({ kind: 'error', reason });
+  });
+
+  it.each([403, 429])('reads the reset time from a %i rate limit', async (code) => {
+    const headers = { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': '1700000000' };
+
+    await expect(error(status(code, headers))).resolves.toEqual({
+      kind: 'error',
+      reason: 'rate-limited',
+      resetAt: 1_700_000_000,
+    });
+  });
+
+  it('counts retry-after from now', async () => {
+    vi.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
+    const headers = {
+      'retry-after': '60',
+      'x-ratelimit-remaining': '12',
+      'x-ratelimit-reset': '9999',
+    };
+
+    await expect(error(status(403, headers))).resolves.toMatchObject({ resetAt: 1060 });
+  });
+
+  it('reports a rate limit with no reset time', async () => {
+    await expect(error(status(429))).resolves.toEqual({ kind: 'error', reason: 'rate-limited' });
+  });
+
+  it('maps a rejected fetch to network', async () => {
+    await expect(error(offline)).resolves.toEqual({ kind: 'error', reason: 'network' });
+  });
+});
+
+describe('abort and unread bodies', () => {
+  it.each([
+    ['the index', INDEX, [INDEX]],
+    ['the gallery file', GALLERY_FILE, [INDEX, GALLERY_FILE]],
+    ['the tree', TREE, [INDEX, GALLERY_FILE, OWNER_FILE, TREE]],
+  ])('rethrows an abort during %s and starts nothing more', async (_name, at, expected) => {
+    const controller = new AbortController();
+    const abort: Route = () => {
+      controller.abort();
+      return Promise.reject(controller.signal.reason);
+    };
+    const fake = fakeFetch({ [INDEX]: index, [at]: abort });
+
+    await expect(load(fake.fetchFn, controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(fake.urls()).toEqual(expected);
+  });
+
+  it('does not wait for the shared index after an abort', async () => {
+    const controller = new AbortController();
+    const fake = fakeFetch({ [INDEX]: () => new Promise<Response>(() => {}) });
+
+    const loading = load(fake.fetchFn, controller.signal);
+    controller.abort();
+
+    await expect(loading).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fake.urls()).toEqual([INDEX]);
+  });
+
+  it('makes no request when already aborted', async () => {
+    const fake = fakeFetch({});
+
+    await expect(load(fake.fetchFn, AbortSignal.abort())).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(fake.urls()).toEqual([]);
+  });
+
+  it('cancels the bodies of responses it does not read', async () => {
+    const cancelled: number[] = [];
+    const unread =
+      (code: number): Route =>
+      () =>
+        new Response(new ReadableStream({ cancel: () => void cancelled.push(code) }), {
+          status: code,
+        });
+    const fake = fakeFetch({ [INDEX]: unread(503), [OWNER_FILE]: unread(500), [TREE]: unread(403) });
+
+    await load(fake.fetchFn);
+
+    expect(cancelled).toEqual([503, 500, 403]);
+  });
+});
