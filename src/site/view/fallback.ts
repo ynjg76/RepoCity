@@ -15,7 +15,6 @@ export function idleView(): CityView {
   return {
     show: async () => {},
     setCommit() {},
-    frame() {},
     highlight() {},
     onPick() {},
     focus() {},

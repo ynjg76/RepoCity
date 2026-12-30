@@ -237,12 +237,13 @@ const SHRUNK = townOf(
   }),
 );
 
-test('frames the linked commit, not the latest one', async ({ page }) => {
+test('has readable text from the start on a link to an older commit', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openCity(page, `${CITY}?at=${SHRUNK.commits[0]!.hash}`, ownerWith(SHRUNK));
   await expect(slider(page)).toHaveValue('0');
 
-  expect((await cityOnScreen(page)).covered).toBe(0);
+  await expect(page.locator('main')).toHaveAttribute('data-moved');
+  expect((await leastContrast(page)).ratio).toBeGreaterThanOrEqual(4.5);
 });
 
 test('backs the words once the history has moved, since the city may have grown', async ({ page }) => {

@@ -32,14 +32,14 @@ export function createPage(
   const heading = createHeading();
   const tools = createTools(actions, announce);
   const box = createRepoBox('home', actions, announce);
-  const gallery = createGallery(galleryIndex(), refit);
+  const gallery = createGallery(galleryIndex(), () => frame());
   const home = create('section', 'home', box.element, gallery);
   const replayNote = createReplayNote();
   heading.element.append(home);
   main.append(tools.element, heading.element, replayNote.element, announcer);
   main.append(createDropZone(actions.openFile));
   // Web fonts change the size of the words, which the city is kept clear of.
-  void document.fonts.ready.then(refit);
+  void document.fonts.ready.then(() => frame());
   // From here on the city can be behind the words, which the styles then set apart.
   const backWords = () => void (main.dataset['moved'] = '');
   main.addEventListener('scroll', backWords);
@@ -50,6 +50,24 @@ export function createPage(
 
   let controls: Controls | undefined;
   let update: ((commit: number) => void) | undefined;
+  /** The commit that the words are about, and the last one there is. Both 0 without a city. */
+  let at = { shown: 0, latest: 0 };
+
+  /**
+   * Has the city placed clear of the words as they read at the last commit, whichever is shown.
+   * The place then depends on the city and the window alone, so a shared view opens as it was seen.
+   */
+  function frame(): void {
+    const { shown, latest } = at;
+    if (shown !== latest) update?.(latest);
+    refit();
+    if (shown !== latest) update?.(shown);
+  }
+
+  // The view has already followed the window, with the words of whichever commit is shown.
+  new ResizeObserver(() => {
+    if (at.shown !== at.latest) frame();
+  }).observe(main);
 
   function show(screen: Screen): void {
     const focused = document.activeElement;
@@ -57,6 +75,8 @@ export function createPage(
     controls?.dispose();
     controls = undefined;
     update = undefined;
+    const latest = screen.kind === 'city' ? screen.city.history.commits.length - 1 : 0;
+    at = { shown: screen.kind === 'city' ? screen.commit : 0, latest };
     // The styles arrange the page by this, and leave room for the city accordingly.
     main.dataset['screen'] = screen.kind;
     delete main.dataset['moved'];
@@ -74,7 +94,9 @@ export function createPage(
     if (screen.kind === 'city') showCity(screen);
     else showWords(screen);
     // The words and controls are in their places now, so the city can be kept clear of them.
-    refit();
+    frame();
+    // The city was placed for the last commit, and another can reach under the words.
+    if (at.shown !== at.latest) backWords();
     if (hadFocus) refocus(screen, focused!);
   }
 
@@ -146,6 +168,7 @@ export function createPage(
     setCommit(commit) {
       // The city of another time can be larger than the one that was framed.
       backWords();
+      at = { ...at, shown: commit };
       update?.(commit);
     },
     select: (file) => controls?.select(file),
