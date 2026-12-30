@@ -1,0 +1,63 @@
+@import '@fontsource-variable/bitter/wght.css';
+
+:root {
+  /* Page */
+  --font: 'Bitter Variable', Bitter, serif;
+  --ink: #f3e4c9;
+  --muted: #c3c9bb;
+  --line: #75827b;
+  --card: #2c3632;
+
+  /* The wooden model. The 3D view reads these too, so they must be plain hex colors. */
+  --bg: #3d4a45;
+  --plate: #cfa873;
+  --plate-side: #9c7646;
+  --tier-1: #e2c396;
+  --tier-2: #e7cca3;
+  --tier-3: #ecd5b0;
+  --tier-4: #f0ddbd;
+  --tier-5: #f3e4c9;
+  --edge: #8a6237;
+  --wall: #f0dfc0;
+  --tree: #6f8a5a;
+  --trunk: #7d5a35;
+  --sun-light: #ffffff;
+  --sky-light: #fff3e0;
+  --ground-light: #a98a63;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+}
+
+canvas {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.message {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: 2rem;
+  text-align: center;
+  text-wrap: balance;
+  font-size: 1.125rem;
+  line-height: 1.5;
+}
+
+.message:empty {
+  display: none;
+}
