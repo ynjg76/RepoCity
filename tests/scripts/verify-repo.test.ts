@@ -7,7 +7,8 @@ import { commit, git, repo, useTempRepo, write } from '../extractor/gitRepo';
 useTempRepo();
 
 const compare = (files: readonly FileHistory[]) => {
-  const history: History = { repo: 'o/r', generatedAt: 0, commits: [], files };
+  const commits = [0, 1].map((time) => ({ hash: '0'.repeat(40), time }));
+  const history: History = { repo: 'o/r', generatedAt: 0, commits, files };
   return compareWithGit(join(repo, '.git'), history);
 };
 
@@ -45,6 +46,11 @@ describe('compareWithGit', () => {
       '"dir/\\t\\"é": missing from the history',
       '"extra": not in git',
     ]);
+  });
+
+  it('rejects a history that lists a path twice', async () => {
+    seed();
+    await expect(compare([...correct, file('a.txt', 2)])).rejects.toThrow('duplicate path');
   });
 
   it('compares lines even for content with a NUL byte', async () => {

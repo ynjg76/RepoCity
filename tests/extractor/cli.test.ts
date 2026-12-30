@@ -56,7 +56,7 @@ describe('repo-city', () => {
     expect(history.commits).toHaveLength(1);
     expect(history.files).toEqual([{ path: 'a.txt', changes: [[0, 3]] }]);
     const path = join(repo, 'history.json.gz');
-    expect(stdout).toContain('1 commits, 1 files');
+    expect(stdout).toContain('1 commits, 1 files (including deleted)');
     expect(stdout).toContain(`${readFileSync(path).length} bytes`);
     expect(stdout).toContain(path);
     expect(stderr).toBe('');
@@ -64,19 +64,26 @@ describe('repo-city', () => {
 
   it.each([
     'git@github.com:o/r.git',
+    'git@github.com:o/r',
     'https://github.com/o/r',
     'https://github.com/o/r.git',
     'ssh://git@github.com/o/r.git',
+    'ssh://git@github.com/o/r',
   ])('reads the repo name from origin %s', async (origin) => {
     seed(origin);
     expect(await run([], repo)).toBe(0);
     expect(read().repo).toBe('o/r');
   });
 
-  it('keeps dots in the repo name', async () => {
-    seed('https://github.com/my-org/site.github.io.git');
+  it.each([
+    'https://github.com/my-org/d3.js.git',
+    'git@github.com:my-org/d3.js',
+    'git@github.com:my-org/d3.js.git',
+    'ssh://git@github.com/my-org/d3.js',
+  ])('keeps dots in the repo name from origin %s', async (origin) => {
+    seed(origin);
     expect(await run([], repo)).toBe(0);
-    expect(read().repo).toBe('my-org/site.github.io');
+    expect(read().repo).toBe('my-org/d3.js');
   });
 
   it('prefers --repo to origin', async () => {

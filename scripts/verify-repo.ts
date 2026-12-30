@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { BINARY, DELETED, encodeHistory, type History } from '../src/core/history';
+import { BINARY, DELETED, decodeHistory, encodeHistory, type History } from '../src/core/history';
 import { isRepoName } from '../src/extractor/cli';
 import { extractHistory, gitEnv } from '../src/extractor/extract';
 
@@ -34,6 +34,8 @@ interface Entry {
 
 /** Compares every file of the history's last commit with what git holds. */
 export async function compareWithGit(gitDir: string, history: History): Promise<Comparison> {
+  // Rejects what the site would, such as a path listed twice, which the Map would hide.
+  decodeHistory(encodeHistory(history));
   const recorded = new Map(
     history.files
       .map((file) => [file.path, file.changes.at(-1)?.[1]] as const)

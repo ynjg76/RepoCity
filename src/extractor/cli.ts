@@ -12,9 +12,9 @@ const NO_SUCH_REMOTE = 2;
 const ASK_FOR_REPO = 'pass --repo <owner/name>';
 
 const GITHUB_ORIGINS = [
-  /^git@github\.com:(.+)\.git$/,
+  /^git@github\.com:(.+?)(?:\.git)?$/,
   /^https:\/\/github\.com\/(.+?)(?:\.git)?$/,
-  /^ssh:\/\/git@github\.com\/(.+)\.git$/,
+  /^ssh:\/\/git@github\.com\/(.+?)(?:\.git)?$/,
 ];
 const REPO_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*\/(?!\.\.?$)[A-Za-z0-9_.-]+$/;
 
@@ -47,7 +47,7 @@ async function writeHistory(argv: readonly string[], cwd: string): Promise<void>
   const path = resolve(cwd, values.out ?? DEFAULT_OUTPUT);
   await replaceFile(path, data);
   process.stdout.write(
-    `${history.commits.length} commits, ${history.files.length} files\n` +
+    `${history.commits.length} commits, ${history.files.length} files (including deleted)\n` +
       `Wrote ${data.length} bytes to ${path}\n`,
   );
 }
