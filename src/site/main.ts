@@ -24,5 +24,6 @@ const app = createApp({
 // Without WebGL, the view has already put a message in the place of the canvas.
 if (!canvas.isConnected) app.stopDrawing();
 canvas.addEventListener('webglcontextlost', app.stopDrawing);
-addEventListener('hashchange', app.followAddress);
+// Unlike `hashchange`, this also tells of Back from an opened file to home: neither has a hash.
+addEventListener('popstate', app.followAddress);
 app.followAddress();

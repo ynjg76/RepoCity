@@ -363,11 +363,11 @@ describe('files', () => {
     expect([...signals.keys()]).toEqual(['a/a']);
   });
 
-  it('adds no history entry when the address is already empty', () => {
+  it('adds one history entry even when the address is already empty, so that Back returns', () => {
     const { actions, entries } = open();
     actions.openFile(file());
 
-    expect(entries).toEqual(['']);
+    expect(entries).toEqual(['', '']);
   });
 
   it.each(['no repo', '../..', 'a/b/c'])('builds no links from the name %j', async (repo) => {

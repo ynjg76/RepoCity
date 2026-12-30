@@ -7,6 +7,9 @@ import { dateOf, linesOf } from '../words';
 import { create, createButton, createOutsideLink, setText } from './dom';
 import { placeLabel, type Rect } from './placement';
 
+/** What Escape closes first when it has the focus. */
+const OPEN_AROUND_FOCUS =
+  '.has-panel:has([aria-expanded="true"]), [role="combobox"][aria-expanded="true"]';
 /** The least space between the card and the edges of the window or the timeline. */
 const MARGIN = 12;
 /** The label stops following its building after so many frames without a movement. */
@@ -56,8 +59,10 @@ export function createDetails(
   }
 
   function place(): void {
-    if (narrow.matches) return;
-    const roof = roofOnScreen(file);
+    const roof = narrow.matches ? null : roofOnScreen(file);
+    // Behind the camera there is nothing to point at. Narrow windows have a fixed place instead.
+    card.hidden = !roof && !narrow.matches;
+    line.hidden = !roof;
     if (!roof) return;
     const at = placeLabel(roof, { width: card.offsetWidth, height: card.offsetHeight }, freeArea());
     card.style.transform = `translate(${at.card.x}px, ${at.card.y}px)`;
@@ -100,7 +105,7 @@ export function createDetails(
   narrow.addEventListener('change', follow, { signal });
   // Heard before anything else, so that the search keeps its text for another press.
   const onKey = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || (event.target as Element).closest(OPEN_AROUND_FOCUS)) return;
     event.stopPropagation();
     event.preventDefault();
     close();

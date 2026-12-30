@@ -125,8 +125,8 @@ export function createApp({ load, readFile, view, address, createPage }: AppPart
   }
 
   function openFile(file: File): void {
-    // No address would open this file again.
-    goTo('');
+    // No address would open this file again, but Back returns to what was there before it.
+    address.push('');
     void open(file.name, findFile(file));
   }
 

@@ -342,6 +342,71 @@ test.describe('details', () => {
   });
 });
 
+test.describe('details and other open things', () => {
+  test('leave Escape to the box for another repo while that has the focus', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await visit(page, 'lib/app.js');
+    const opener = page.getByRole('button', { name: 'Open another repo' });
+    await opener.click();
+    await expect(box(page)).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(box(page)).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    await expect(details(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(details(page)).toHaveCount(0);
+  });
+
+  test('leave Escape to the button of that box while it is open', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await visit(page, 'lib/app.js');
+    const opener = page.getByRole('button', { name: 'Open another repo' });
+    await opener.click();
+    await page.keyboard.press('Shift+Tab');
+    await expect(opener).toBeFocused();
+
+    await page.keyboard.press('Escape');
+    await expect(box(page)).toHaveCount(0);
+    await expect(details(page)).toBeVisible();
+  });
+
+  test('leave Escape to the open list of the search', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await visit(page, 'lib/app.js');
+    await search(page).fill('src');
+    await expect(options(page).first()).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(options(page)).toHaveCount(0);
+    await expect(details(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(details(page)).toHaveCount(0);
+  });
+
+  test('hide while their building is behind the camera', async ({ page }) => {
+    // Wide enough for the camera to stand between its near and its far edge.
+    const wide = townOf(Array.from({ length: 400 }, (_, i) => [`src/${i}.js`, [0, 100]] as const));
+    await openCity(page, CITY, ownerWith(wide));
+    await visit(page, 'src/0.js');
+    const label = page.locator('.details-card, .details-line').filter({ visible: true });
+    await expect(label).toHaveCount(2);
+    const zoom = async (by: number) => {
+      for (let i = 0; i < 40; i++) await page.mouse.wheel(0, by);
+      await drawn(page);
+    };
+
+    // Out, and then in on the far edge, next to the card.
+    await page.mouse.move(640, 500);
+    await zoom(400);
+    await page.mouse.move(570, 170);
+    await zoom(-400);
+    await expect(label).toHaveCount(0);
+    await zoom(400);
+    await expect(label).toHaveCount(2);
+  });
+});
+
 test.describe('search', () => {
   test('counts, lights up, and flies to the first match', async ({ page }) => {
     await openCity(page, CITY, ownerWith(TOWN));
@@ -572,6 +637,35 @@ test.describe('history files', () => {
       expect(requests.filter((url) => !url.includes('/assets/layout.worker'))).toEqual([]);
     });
   }
+
+  test('go back to home, which is also what is left of them', async ({ page }) => {
+    await serve(page);
+    await page.goto('/');
+    await expect(heading(page)).toHaveText('Repo City');
+    await drag(page, 'history.json.gz', FILE, 'dropped');
+    await expect(heading(page)).toHaveText('priv ate');
+    await expect(page).not.toHaveURL(/#/);
+
+    await page.goBack();
+    await expect(heading(page)).toHaveText('Repo City');
+    await page.goForward();
+    await expect(heading(page)).toHaveText('Repo City');
+  });
+
+  test('go back to the city before them, which loads once', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await drag(page, 'history.json.gz', FILE, 'dropped');
+    await expect(heading(page)).toHaveText('priv ate');
+    const loads: string[] = [];
+    page.on('request', (r) => {
+      if (r.url().endsWith(historyUrl(TOWN.repo))) loads.push(r.url());
+    });
+
+    await page.goBack();
+    await expect(heading(page)).toHaveText('octo town');
+    await expect(page.locator('.timeline')).toBeVisible();
+    expect(loads).toHaveLength(1);
+  });
 
   test('can be chosen instead, and explain what is wrong with them', async ({ page }) => {
     await serve(page);

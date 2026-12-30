@@ -29,8 +29,8 @@ export function createTools(actions: Actions, announce: (text: string) => void):
     box.focus();
   }
 
-  panel.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') return;
+  opener.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || panel.hidden) return;
     setOpen(false);
     toggle.focus();
   });
