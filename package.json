@@ -22,12 +22,15 @@
     "coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
     "e2e": "playwright test",
-    "verify": "tsx scripts/verify-repo.ts"
+    "verify": "tsx scripts/verify-repo.ts",
+    "draw": "tsx scripts/draw-city.ts",
+    "build:languages": "tsx scripts/build-languages.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
     "@types/node": "^22.20.8",
     "@vitest/coverage-v8": "^5.1.2",
+    "linguist-languages": "^9.6.0",
     "tsx": "^4.23.18",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
