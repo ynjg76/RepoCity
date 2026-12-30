@@ -5,14 +5,12 @@ import {
   Float32BufferAttribute,
   Group,
   InstancedMesh,
-  LineBasicMaterial,
   LineSegments,
   Matrix4,
   Mesh,
-  MeshStandardMaterial,
 } from 'three';
 import type { District, Layout } from '../../core/layout';
-import { matte } from './materials';
+import type { Materials } from './materials';
 import type { Palette } from './palette';
 import type { Terrain } from './terrain';
 
@@ -28,7 +26,6 @@ export interface Plate {
 
 export interface Ground {
   readonly group: Group;
-  setShade(shade: number): void;
   dispose(): void;
 }
 
@@ -45,31 +42,23 @@ export function plateFor({ width, depth }: Layout): Plate {
 }
 
 /** The plate with a stepped slab for every folder. */
-export function createGround(layout: Layout, terrain: Terrain, palette: Palette): Ground {
+export function createGround(
+  layout: Layout,
+  terrain: Terrain,
+  palette: Palette,
+  materials: Materials,
+): Ground {
   const slabs = layout.districts
     .filter(({ depth }) => depth > 0)
     .map((district) => slabFor(district, terrain));
   const box = new BoxGeometry(1, 1, 1);
-  const side = matte(palette['plate-side']);
-  const top = matte(palette.plate);
-  const wood = matte('#ffffff');
-  const line = new LineBasicMaterial({ color: palette.edge });
-  const edges = new LineSegments(outlines(slabs), line);
-
-  const group = new Group();
-  const plate = plateMesh(plateFor(layout), box, side, top);
-  group.add(plate, slabMesh(slabs, box, wood, palette), edges);
-
-  const materials: readonly (MeshStandardMaterial | LineBasicMaterial)[] = [side, top, wood, line];
-  const colors = materials.map(({ color }) => color.clone());
+  const plate = plateMesh(plateFor(layout), box, materials);
+  const steps = slabMesh(slabs, box, palette, materials);
+  const edges = new LineSegments(outlines(slabs), materials.edge);
   return {
-    group,
-    setShade(shade) {
-      materials.forEach(({ color }, i) => color.copy(colors[i]!).multiplyScalar(shade));
-    },
+    group: new Group().add(plate, steps, edges),
     dispose() {
-      for (const child of group.children) if (child instanceof InstancedMesh) child.dispose();
-      for (const resource of [box, edges.geometry, ...materials]) resource.dispose();
+      for (const resource of [steps, box, edges.geometry]) resource.dispose();
     },
   };
 }
@@ -99,8 +88,7 @@ function slabFor({ x, z, w, d, depth }: District, terrain: Terrain): Slab {
 function plateMesh(
   { width, depth, thickness }: Plate,
   box: BoxGeometry,
-  side: MeshStandardMaterial,
-  top: MeshStandardMaterial,
+  { plateSide: side, plateTop: top }: Materials,
 ): Mesh {
   // A box has its faces in the order +x, -x, +y, -y, +z, -z.
   const plate = new Mesh(box, [side, side, top, side, side, side]);
@@ -114,13 +102,13 @@ function plateMesh(
 function slabMesh(
   slabs: readonly Slab[],
   box: BoxGeometry,
-  material: MeshStandardMaterial,
   palette: Palette,
+  materials: Materials,
 ): InstancedMesh {
   const levels = (['tier-1', 'tier-2', 'tier-3', 'tier-4', 'tier-5'] as const).map(
     (name) => new Color(palette[name]),
   );
-  const mesh = new InstancedMesh(box, material, slabs.length);
+  const mesh = new InstancedMesh(box, materials.slab, slabs.length);
   const matrix = new Matrix4();
   slabs.forEach(({ x, z, w, d, y, level }, i) => {
     matrix.makeScale(w, y, d).setPosition(x + w / 2, y / 2, z + d / 2);

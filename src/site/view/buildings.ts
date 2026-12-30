@@ -41,6 +41,8 @@ export function createBuildings(h: History, palette: Palette): Buildings {
   // Buildings move, and the city is nearly always in view.
   mesh.frustumCulled = false;
   paintRoofs(mesh, h);
+  // Without files there are no roof colors, and the shader does not compile without those.
+  mesh.visible = count > 0;
 
   return {
     mesh,

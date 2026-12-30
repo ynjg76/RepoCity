@@ -10,7 +10,7 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { History } from '../../core/history';
 import type { Layout } from '../../core/layout';
-import { matte } from './materials';
+import type { Materials } from './materials';
 import type { Palette } from './palette';
 import { STRIDE } from './targets';
 import type { Terrain } from './terrain';
@@ -26,7 +26,6 @@ export interface Parks {
   readonly mesh: InstancedMesh;
   /** Shows trees on the plots where no building stands or is to rise. */
   plant(targets: Float32Array): void;
-  setShade(shade: number): void;
   dispose(): void;
 }
 
@@ -36,15 +35,15 @@ export function createParks(
   { plots }: Layout,
   terrain: Terrain,
   palette: Palette,
+  materials: Materials,
 ): Parks {
   const groves = plots.map(({ file, x, z }) => ({
     height: file * STRIDE + 2,
     trees: grove(file, x, terrain.heightUnder(h.files[file]!.path), z),
   }));
   const geometry = treeGeometry(palette);
-  const material = matte('#ffffff', { vertexColors: true });
   const floats = groves.reduce((sum, { trees }) => sum + trees.length, 0);
-  const mesh = new InstancedMesh(geometry, material, floats / FLOATS_PER_MATRIX);
+  const mesh = new InstancedMesh(geometry, materials.tree, floats / FLOATS_PER_MATRIX);
   mesh.count = 0;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -66,11 +65,9 @@ export function createParks(
       mesh.instanceMatrix.addUpdateRange(0, end);
       mesh.instanceMatrix.needsUpdate = true;
     },
-    setShade: (shade) => void material.color.setScalar(shade),
     dispose() {
       mesh.dispose();
       geometry.dispose();
-      material.dispose();
     },
   };
 }

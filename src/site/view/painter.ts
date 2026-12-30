@@ -7,8 +7,8 @@ import { SUN_POINTS } from './sun';
 const FIRST_FRAME_MS = 1000 / 60;
 /** Devices slower than this keep the harder shadows, so that they respond at once. */
 const SLOW_FRAME_MS = 60;
-/** The first few frames are slow everywhere, because the shaders are being compiled. */
-const WARM_UP_FRAMES = 3;
+/** So many slow frames in a row mean a slow device. Fewer happen on any, such as after a pause. */
+const SLOW_FRAMES = 5;
 
 export interface Progress {
   readonly isMoving: boolean;
@@ -38,6 +38,7 @@ export function createPainter(
   let lastFrame: number | undefined;
   /** How many pictures of the resting scene are in the average. */
   let averaged = 0;
+  let slowFrames = 0;
 
   renderer.shadowMap.enabled = true;
   // Shadows only change with a building or the sun, so orbiting reuses them.
@@ -65,8 +66,8 @@ export function createPainter(
     renderer.render(scene, camera);
     if (!isMoving) average.add(averaged++);
 
-    const isSlow = averaged > WARM_UP_FRAMES && dtMs > SLOW_FRAME_MS;
-    const isDone = averaged === SUN_POINTS || isSlow;
+    slowFrames = dtMs > SLOW_FRAME_MS ? slowFrames + 1 : 0;
+    const isDone = averaged === SUN_POINTS || (averaged > 0 && slowFrames >= SLOW_FRAMES);
     lastFrame = isDone ? undefined : now;
     if (!isDone) requestFrame();
   }

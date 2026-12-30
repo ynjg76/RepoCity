@@ -25,6 +25,9 @@ const FOCUS_ANGLE = MathUtils.degToRad(48);
 const FOCUS_TIME_CONSTANT_MS = 180;
 /** From this close, a glide lands exactly on its goal. */
 const ARRIVED = 0.02;
+/** The end of a movement that fades out. */
+const STILL = 0.001;
+const ROUNDING = 1e-6;
 
 /** The block of space that the camera may look at, centered on the origin. */
 export interface Bounds {
@@ -44,7 +47,10 @@ export interface CityCamera {
   focus(point: Vector3, snap: boolean): void;
   getPose(): CameraPose;
   setPose(pose: CameraPose): void;
-  /** Advances any movement, and returns whether the camera moved. */
+  /**
+   * Advances any movement, and returns whether there was one: by the visitor or by `focus`, up to
+   * and including the frame in which it ends.
+   */
   step(dtMs: number): boolean;
   dispose(): void;
 }
@@ -67,13 +73,27 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
   /** What the first view shows, until something else moves the camera. */
   let framed: readonly Vector3[] = [];
   let goal: { readonly position: Vector3; readonly target: Vector3 } | undefined;
+  /** The pose after the last step, or the one set since. */
+  const known = { position: new Vector3(), target: new Vector3() };
+
+  // OrbitControls has its own answer to this, but at a limit of the zoom, rounding makes it say
+  // yes forever.
+  const hasMoved = () =>
+    camera.position.distanceTo(known.position) > STILL ||
+    controls.target.distanceTo(known.target) > STILL;
+  const remember = () => {
+    known.position.copy(camera.position);
+    known.target.copy(controls.target);
+  };
 
   const takeOver = () => {
     framed = [];
     goal = undefined;
   };
   controls.addEventListener('start', takeOver);
-  controls.addEventListener('change', onInput);
+  controls.addEventListener('change', () => {
+    if (hasMoved()) onInput();
+  });
 
   /** Brings the target back into bounds, and the camera along with it. */
   const stayInBounds = () => {
@@ -97,6 +117,7 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
     camera.position.copy(position);
     controls.target.copy(target);
     controls.update();
+    remember();
   };
 
   return {
@@ -130,25 +151,36 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
     },
     getPose: () => ({ position: camera.position.toArray(), target: controls.target.toArray() }),
     setPose({ position, target }) {
-      // A shared link can say anything. The limits handle every pose that is made of numbers.
-      if (![...position, ...target].every(Number.isFinite)) return;
+      const [from, to] = [new Vector3(...position), new Vector3(...target)];
+      // A shared link can say anything. The limits handle every pose that has a direction. Large
+      // numbers can overflow to a distance of infinity, and numbers that are none make it NaN.
+      const distance = from.distanceTo(to);
+      if (!(distance > 0 && distance < Infinity)) return;
       takeOver();
-      camera.position.fromArray(position);
-      controls.target.fromArray(target);
+      camera.position.copy(from);
+      controls.target.copy(to);
       stayInBounds();
       controls.update();
+      remember();
     },
     step(dtMs) {
+      const isGliding = goal !== undefined;
+      const left = goal ? camera.position.distanceTo(goal.position) : 0;
+      const isLast = left < ARRIVED;
       if (goal) {
-        const isNear = camera.position.distanceTo(goal.position) < ARRIVED;
-        const share = isNear ? 1 : easing(dtMs, FOCUS_TIME_CONSTANT_MS);
+        const share = isLast ? 1 : easing(dtMs, FOCUS_TIME_CONSTANT_MS);
         camera.position.lerp(goal.position, share);
         controls.target.lerp(goal.target, share);
       }
-      const moved = controls.update();
-      // Also ends a glide that the limits hold back.
-      if (!moved) goal = undefined;
+      controls.update();
       stayInBounds();
+      if (goal) {
+        // The limits can hold a glide back for good, but a frame without any time cannot.
+        const isStuck = dtMs > 0 && left - camera.position.distanceTo(goal.position) < ROUNDING;
+        if (isLast || isStuck) goal = undefined;
+      }
+      const moved = isGliding || hasMoved();
+      if (moved) remember();
       fitNearPlane(camera, bounds.height);
       return moved;
     },

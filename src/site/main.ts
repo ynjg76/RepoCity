@@ -36,5 +36,8 @@ function messageFor({ reason, resetAt }: Extract<LoadResult, { kind: 'error' }>)
 }
 
 start().catch((error: unknown) => {
-  status.textContent = error instanceof Error ? error.message : 'Something went wrong.';
+  // The view gave up, and its own message has taken the place of the canvas.
+  const isExplained = error instanceof DOMException && error.name === 'AbortError';
+  if (isExplained) status.textContent = '';
+  else status.textContent = error instanceof Error ? error.message : 'Something went wrong.';
 });

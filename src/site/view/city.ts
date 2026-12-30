@@ -5,6 +5,7 @@ import { createBuildings, ROOF } from './buildings';
 import type { Bounds } from './camera';
 import { createGround, plateFor, type Ground, type Plate } from './ground';
 import type { EraLayout } from './layout.worker';
+import { createMaterials } from './materials';
 import { stepMotion } from './motion';
 import type { Palette } from './palette';
 import { createParks, type Parks } from './parks';
@@ -29,7 +30,7 @@ export interface City {
   highlight(files: readonly number[]): void;
   /** The nearest building under the ray that is not on its way down. */
   pick(raycaster: Raycaster): number | null;
-  /** The middle of a building at the current commit, or undefined if the file is gone. */
+  /** The middle of a building, or undefined if there is no such file at the current commit. */
   middleOf(file: number): Vector3 | undefined;
   /** The corners of the plate and of the roofs. */
   outline(): readonly Vector3[];
@@ -46,6 +47,7 @@ interface Streets {
 
 export function createCity(h: History, eras: readonly EraLayout[], palette: Palette): City {
   const buildings = createBuildings(h, palette);
+  const materials = createMaterials(palette);
   const current = new Float32Array(h.files.length * STRIDE);
   const targets = new Float32Array(h.files.length * STRIDE);
   /** The height of the ground under each file. A building that left keeps its old one. */
@@ -53,7 +55,6 @@ export function createCity(h: History, eras: readonly EraLayout[], palette: Pale
   const height = highestRoof(h);
   const group = new Group();
   group.add(buildings.mesh);
-  let isHighlighting = false;
   let moving = false;
   let streets = build(eras.at(-1)!);
 
@@ -61,8 +62,8 @@ export function createCity(h: History, eras: readonly EraLayout[], palette: Pale
     const { layout } = era;
     const terrain = createTerrain(layout);
     writeGrounds(h, era, terrain, grounds);
-    const ground = createGround(layout, terrain, palette);
-    const parks = createParks(h, layout, terrain, palette);
+    const ground = createGround(layout, terrain, palette, materials);
+    const parks = createParks(h, layout, terrain, palette, materials);
     group.add(ground.group, parks.mesh);
     return { era, plate: plateFor(layout), ground, parks };
   }
@@ -71,12 +72,6 @@ export function createCity(h: History, eras: readonly EraLayout[], palette: Pale
     group.remove(ground.group, parks.mesh);
     ground.dispose();
     parks.dispose();
-  }
-
-  function shadeStreets(): void {
-    const shade = isHighlighting ? DIMMED : 1;
-    streets.ground.setShade(shade);
-    streets.parks.setShade(shade);
   }
 
   return {
@@ -98,7 +93,6 @@ export function createCity(h: History, eras: readonly EraLayout[], palette: Pale
       if (isNewEra) {
         demolish(streets);
         streets = build(era);
-        shadeStreets();
       }
       writeTargets(h, era.era, era.layout, commit, targets);
       streets.parks.plant(targets);
@@ -110,15 +104,15 @@ export function createCity(h: History, eras: readonly EraLayout[], palette: Pale
       buildings.place(current, grounds);
     },
     highlight(files) {
-      isHighlighting = files.length > 0;
       buildings.highlight(files, DIMMED);
-      shadeStreets();
+      materials.setShade(files.length > 0 ? DIMMED : 1);
     },
     pick(raycaster) {
       const isStanding = (file: number) => targets[file * STRIDE + 2]! > 0;
       return buildings.under(raycaster).find(isStanding) ?? null;
     },
     middleOf(file) {
+      if (h.files[file] === undefined) return undefined;
       const [x, z, height] = targets.subarray(file * STRIDE, (file + 1) * STRIDE);
       return height ? new Vector3(x, grounds[file]! + height / 2, z) : undefined;
     },
@@ -138,6 +132,7 @@ export function createCity(h: History, eras: readonly EraLayout[], palette: Pale
     },
     dispose() {
       demolish(streets);
+      materials.dispose();
       buildings.dispose();
     },
   };

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { DELETED, type History } from '../../src/core/history';
 import { historyOf } from '../core/histories';
-import { colorsAt, galleryWith, openView, serve } from './pages';
+import { colorsAt, galleryWith, openView, serve, settled } from './pages';
 
 /** 60 JavaScript files in two folders. File 0 is there from the start and goes in commit 2. */
 const FIXTURE: History = {
@@ -43,6 +43,16 @@ async function extentOf(page: Page) {
   return { left, right, top, bottom, width: right - left, height: bottom - top };
 }
 
+/** Commit 1 deletes most files, which starts a second era. File 0 exists in both. */
+const TWO_ERAS: History = historyOf(
+  3,
+  Array.from({ length: 270 }, (_, i) => {
+    if (i < 10) return [`kept/${i}.js`, [0, 3000]] as const;
+    if (i < 70) return [`old/${i}.js`, [0, 100], [1, DELETED]] as const;
+    return [`new/${i}.js`, [2, 100]] as const;
+  }),
+);
+
 /** One file with 7,000 lines, such as a lockfile, among small ones. */
 function smallRepo(files: number): History {
   return historyOf(
@@ -64,6 +74,13 @@ async function showFile(page: Page, file: number, commit: number): Promise<void>
     },
     [FIXTURE, file, commit] as const,
   );
+}
+
+async function loseContext(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const gl = document.querySelector('canvas')!.getContext('webgl2')!;
+    gl.getExtension('WEBGL_lose_context')!.loseContext();
+  });
 }
 
 test.describe('the page', () => {
@@ -111,6 +128,20 @@ test.describe('the page', () => {
 
     await expect(page.getByRole('alert')).toContainText('WebGL');
     await expect(page.locator('canvas')).toHaveCount(0);
+  });
+
+  test('shows one message when the graphics context is lost during a load', async ({ page }) => {
+    await serve(page, galleryWith(FIXTURE));
+    const isLayingOut = new Promise<void>((resolve) => {
+      // Never answered, so the load is still going on when the context is lost.
+      void page.route('**/layout.worker.ts*', () => resolve());
+    });
+    await page.goto('/');
+    await isLayingOut;
+    await loseContext(page);
+
+    await expect(page.getByRole('alert')).toContainText('Reload the page');
+    await expect(page.locator('#status')).toHaveText('');
   });
 });
 
@@ -200,24 +231,88 @@ test.describe('the camera', () => {
     expect(poses.after).toEqual(poses.limited);
   });
 
-  test('glides to a building and reports each step', async ({ page }) => {
+  test('ignores poses without a usable distance', async ({ page }) => {
     await openView(page);
-    const { start, reports, end } = await page.evaluate(async (h) => {
+    await page.evaluate((h) => window.view.show(h), FIXTURE);
+    await settled(page);
+    const poses = await page.evaluate(async () => {
       const { view } = window;
-      await view.show(h);
-      view.setCommit(0);
-      const start = view.getCamera();
-      const reports: (readonly number[])[] = [];
-      view.onCameraChange(({ target }) => reports.push(target));
-      view.focus(0);
-      await new Promise((done) => setTimeout(done, 3000));
-      return { start, reports, end: view.getCamera() };
-    }, FIXTURE);
+      const before = view.getCamera();
+      const after = [];
+      for (const [position, target] of [[1e308, -1e308], [1e200, 0], [5, 5]] as const) {
+        view.setCamera({ position: [position, 5, 5], target: [target, 5, 5] });
+        await new Promise(requestAnimationFrame);
+        after.push(view.getCamera());
+      }
+      return { before, after };
+    });
 
-    expect(reports.length).toBeGreaterThan(3);
-    expect(reports[0]).not.toEqual(reports.at(-1));
+    expect(poses.after).toEqual([poses.before, poses.before, poses.before]);
+  });
+
+  test('ignores the focus on files that have no building', async ({ page }) => {
+    await openView(page);
+    await page.evaluate((h) => window.view.show(h), FIXTURE);
+    await settled(page);
+    const before = await page.evaluate(() => window.view.getCamera());
+    // File 0 is deleted at the last commit, and the others never existed.
+    await page.evaluate(() => [0, -2, 1.5, 60, NaN].forEach((file) => window.view.focus(file)));
+    await settled(page);
+
+    expect(await page.evaluate(() => window.view.getCamera())).toEqual(before);
+  });
+
+  test('reports a glide up to its last position, but no pose set by code', async ({ page }) => {
+    await openView(page);
+    await page.evaluate((h) => window.view.show(h), FIXTURE);
+    const start = await page.evaluate(() => {
+      window.view.onCameraChange((pose) => window.reports.push(pose));
+      window.view.setCommit(0);
+      window.view.focus(0);
+      return window.view.getCamera();
+    });
+    await settled(page);
+    const glide = await page.evaluate(() => window.reports);
+    const end = await page.evaluate(() => window.view.getCamera());
+    await page.evaluate((pose) => window.view.setCamera(pose), start);
+    await settled(page);
+
+    expect(glide.length).toBeGreaterThan(3);
+    expect(glide[0]).not.toEqual(glide.at(-1));
     expect(end.target).not.toEqual(start.target);
-    expect(reports.at(-1)).toEqual(end.target);
+    expect(glide.at(-1)).toEqual(end);
+    expect(await page.evaluate(() => window.reports)).toHaveLength(glide.length);
+  });
+
+  test('finishes a glide whatever time the frames take', async ({ page }) => {
+    await openView(page);
+    await page.evaluate((h) => window.view.show(h), FIXTURE);
+    const start = await page.evaluate(() => {
+      window.view.setCommit(0);
+      return window.view.getCamera();
+    });
+    const glide = async (steps: number[]) => {
+      await settled(page);
+      await page.evaluate(
+        ([start, steps]) => {
+          window.view.setCamera(start);
+          window.clock.steps = steps;
+          window.view.focus(0);
+        },
+        [start, steps] as const,
+      );
+      await settled(page);
+      return page.evaluate(() => window.view.getCamera().target);
+    };
+
+    const end = await glide([]);
+    const sameTime = await glide([16, 16, 16, 0, 0, 16]);
+    // As on a screen with 240 Hz, where the last steps are very small.
+    const fastEnd = await glide([...Array<number>(10).fill(100), ...Array<number>(150).fill(4)]);
+    end.forEach((value, i) => {
+      expect(sameTime[i]).toBeCloseTo(value, 3);
+      expect(fastEnd[i]).toBeCloseTo(value, 3);
+    });
   });
 });
 
@@ -259,6 +354,49 @@ test.describe('loading', () => {
     expect(message).toMatch(/^This repo is too large to draw\..*30000 files/);
   });
 
+  test('rejects a history with too many folders in the same way', async ({ page }) => {
+    await openView(page);
+    const message = await page.evaluate(async (h) => {
+      const files = Array.from({ length: 1100 }, (_, i) => ({
+        path: `${Array.from({ length: 60 }, (_, depth) => `${i}-${depth}`).join('/')}/a.js`,
+        changes: [[0, 50]] as const,
+      }));
+      return window.view.show({ ...h, files }).catch((error: Error) => error.message);
+    }, FIXTURE);
+
+    expect(message).toMatch(/^This repo is too large to draw\..*60000 folders/);
+  });
+
+  test('does not blame the size of the repo for a bug', async ({ page }) => {
+    await openView(page);
+    // A stack overflow is a RangeError too.
+    await page.route('**/src/core/layout.ts*', (route) =>
+      route.fulfill({
+        contentType: 'text/javascript',
+        body: 'export const layoutEra = (h, era) => 1 + layoutEra(h, era);',
+      }),
+    );
+    const message = await page.evaluate(
+      (h) => window.view.show(h).catch((error: Error) => error.message),
+      FIXTURE,
+    );
+
+    expect(message).toBe('The city could not be laid out.');
+  });
+
+  test('shows a history without files as an empty plate, without errors', async ({ page }) => {
+    const problems: string[] = [];
+    page.on('console', (m) => {
+      if (m.text().includes('THREE')) problems.push(m.text());
+    });
+    await openView(page);
+    await page.evaluate((h) => window.view.show({ ...h, files: [] }), FIXTURE);
+    await settled(page);
+
+    expect(problems).toEqual([]);
+    expect((await extentOf(page)).width).toBeGreaterThan(0.2);
+  });
+
   test('rejects when the worker fails', async ({ page }) => {
     await openView(page);
     await page.route('**/layout.worker.ts*', (route) => route.abort());
@@ -272,34 +410,174 @@ test.describe('loading', () => {
 });
 
 test.describe('drawing', () => {
-  test('stops once nothing moves', async ({ page }) => {
-    await page.addInitScript(() => {
-      const original = window.requestAnimationFrame.bind(window);
-      Object.assign(window, { frames: 0 });
-      window.requestAnimationFrame = (callback) => {
-        (window as unknown as { frames: number }).frames++;
-        return original(callback);
-      };
-    });
-    const frames = () => page.evaluate(() => (window as unknown as { frames: number }).frames);
+  test('stops once nothing moves, and starts again after a change', async ({ page }) => {
     await openView(page);
     await page.evaluate((h) => window.view.show(h), FIXTURE);
+    const first = await settled(page);
+    await page.evaluate(() => window.view.setCommit(0));
+    const second = await settled(page);
 
-    await expect(async () => {
-      const before = await frames();
-      await page.waitForTimeout(400);
-      expect(await frames()).toBe(before);
-    }).toPass();
-    expect(await frames()).toBeGreaterThan(2);
+    expect(first).toBeGreaterThan(2);
+    expect(second).toBeGreaterThan(first + 2);
+  });
+
+  test('stops at the limits of the zoom too', async ({ page }) => {
+    await openView(page);
+    await page.evaluate((h) => window.view.show(h), FIXTURE);
+    await settled(page);
+    const frames = await page.evaluate(async () => {
+      const counts = [];
+      // At a limit, rounding can put the camera beyond it again and again. It depends on the pose.
+      const directions = [[1, 2, 3], [3, 1, 2], [-2, 3, 1], [-1, 1, -4], [5, 2, -3]] as const;
+      for (const [x, y, z] of directions) {
+        for (const scale of [0.1, 1e4]) {
+          const before = window.clock.frames;
+          const position = [scale * x, scale * y, scale * z] as const;
+          window.view.setCamera({ position, target: [0, 0, 0] });
+          await new Promise((done) => setTimeout(done, 700));
+          counts.push(window.clock.frames - before);
+        }
+      }
+      return counts;
+    });
+
+    // Enough to find out that the clock is slow, and no more.
+    expect(Math.max(...frames)).toBeLessThan(8);
+  });
+
+  test('softens the shadows after a stall, but not on a slow device', async ({ page }) => {
+    await openView(page);
+    await page.evaluate((h) => window.view.show(h), FIXTURE);
+    /** How many frames a change takes if the first of them last this long. */
+    const framesWith = async (steps: number[]) => {
+      const before = await settled(page);
+      await page.evaluate((steps) => {
+        window.clock.steps = steps;
+        window.view.highlight([]);
+      }, steps);
+      return (await settled(page)) - before;
+    };
+
+    const fast = Array<number>(100).fill(16);
+    const withStall = (ms: number) => [...fast.slice(0, 10), ms, ...fast];
+    const smooth = await framesWith(fast);
+    expect(await framesWith(withStall(120))).toBe(smooth);
+    expect(await framesWith(withStall(60_000))).toBe(smooth);
+    expect(await framesWith(Array(100).fill(100))).toBeLessThan(smooth / 3);
+  });
+
+  test('dims everything but the highlighted building', async ({ page }) => {
+    await openView(page);
+    await showFile(page, 0, 0);
+    const look = async (files: readonly number[]) => {
+      await page.evaluate((files) => window.view.highlight(files), files);
+      await settled(page);
+      const [building, ...around] = await colorsAt(page, [[0.5, 0.5], ...MIDDLE]);
+      const brightness = around.reduce((sum, rgb) => sum + Math.max(...rgb), 0) / around.length;
+      return { building: building!, brightness };
+    };
+
+    const [plain, dimmed, restored] = [await look([]), await look([0]), await look([])];
+    expect(distance(dimmed.building, plain.building)).toBeLessThan(5);
+    expect(dimmed.brightness).toBeLessThan(0.8 * plain.brightness);
+    expect(distance(restored.building, plain.building)).toBeLessThan(5);
+    expect(restored.brightness).toBeCloseTo(plain.brightness, 0);
+  });
+
+  test('moves buildings to their places in a new era', async ({ page }) => {
+    await openView(page);
+    await page.evaluate(async (h) => {
+      await window.view.show(h);
+      window.view.setCommit(0);
+      window.view.focus(0);
+    }, TWO_ERAS);
+    await settled(page);
+    const before = await page.evaluate(() => window.view.getCamera().target);
+
+    // Without time passing, the building has not left its old place yet. Time counts from the
+    // second frame on, so the drawing has to be under way by then.
+    await page.evaluate(async () => {
+      window.clock.steps = Array(1000).fill(0);
+      window.view.highlight([]);
+      await new Promise((done) => setTimeout(done, 100));
+      window.view.setCommit(2);
+      await new Promise((done) => setTimeout(done, 100));
+    });
+    await page.mouse.click(CENTER.x, CENTER.y);
+    await page.evaluate(() => {
+      window.clock.steps = [];
+      window.view.focus(0);
+    });
+    await settled(page);
+    await page.mouse.click(CENTER.x, CENTER.y);
+
+    expect(await page.evaluate(() => window.picks)).toEqual([0, 0]);
+    expect(await page.evaluate(() => window.view.getCamera().target)).not.toEqual(before);
+  });
+
+  test('builds no shaders for a new era, and frees those of a replaced city', async ({ page }) => {
+    await page.addInitScript(() => {
+      const counts = { built: 0, freed: 0 };
+      Object.assign(window, { counts });
+      const { createProgram, deleteProgram } = WebGL2RenderingContext.prototype;
+      WebGL2RenderingContext.prototype.createProgram = function () {
+        counts.built++;
+        return createProgram.call(this);
+      };
+      WebGL2RenderingContext.prototype.deleteProgram = function (program) {
+        counts.freed++;
+        deleteProgram.call(this, program);
+      };
+    });
+    const programs = async () => {
+      await settled(page);
+      return page.evaluate(
+        () => (window as unknown as { counts: { built: number; freed: number } }).counts,
+      );
+    };
+    await openView(page);
+    await page.evaluate((h) => window.view.show(h), TWO_ERAS);
+    const shown = await programs();
+    await page.evaluate(() => window.view.setCommit(0));
+    const crossed = await programs();
+    await page.evaluate((h) => window.view.show(h), TWO_ERAS);
+    const replaced = await programs();
+
+    expect(shown.built).toBeGreaterThan(0);
+    expect(crossed).toEqual(shown);
+    expect(replaced.built - replaced.freed).toBe(shown.built - shown.freed);
+  });
+
+  test('fits the window again after a resize', async ({ page }) => {
+    await openView(page);
+    await page.evaluate((h) => window.view.show(h), FIXTURE);
+    await page.setViewportSize({ width: 500, height: 700 });
+    await expect(page.locator('canvas')).toHaveJSProperty('width', 500);
+    await settled(page);
+
+    const extent = await extentOf(page);
+    expect(Math.min(extent.left, extent.top)).toBeGreaterThan(0.03);
+    expect(Math.max(extent.right, extent.bottom)).toBeLessThan(0.97);
+    expect(extent.width).toBeGreaterThan(0.8);
+  });
+
+  test('gets sharper on a screen with more pixels in the same size', async ({ page }) => {
+    await openView(page);
+    await page.evaluate((h) => window.view.show(h), FIXTURE);
+    await expect(page.locator('canvas')).toHaveJSProperty('width', 1280);
+    const devtools = await page.context().newCDPSession(page);
+    for (const deviceScaleFactor of [2, 1]) {
+      const screen = { width: 1280, height: 720, deviceScaleFactor, mobile: false };
+      await devtools.send('Emulation.setDeviceMetricsOverride', screen);
+      const width = 1280 * deviceScaleFactor;
+      await expect(page.locator('canvas')).toHaveJSProperty('width', width);
+    }
   });
 
   test('says so when the graphics context is lost', async ({ page }) => {
     await openView(page);
-    await page.evaluate(async (h) => {
-      await window.view.show(h);
-      const gl = document.querySelector('canvas')!.getContext('webgl2')!;
-      gl.getExtension('WEBGL_lose_context')!.loseContext();
-    }, FIXTURE);
+    await page.evaluate((h) => window.view.show(h), FIXTURE);
+    await loseContext(page);
 
     await expect(page.getByRole('alert')).toContainText('Reload the page');
     await expect(page.locator('canvas')).toHaveCount(0);
@@ -318,5 +596,19 @@ test.describe('drawing', () => {
 
     expect(outcome).toEqual(['AbortError', 'AbortError']);
     expect(await page.evaluate(() => window.picks)).toEqual([]);
+  });
+
+  test('dispose ends the drawing at once', async ({ page }) => {
+    await openView(page);
+    await page.evaluate((h) => window.view.show(h), FIXTURE);
+    expect(await settled(page)).toBeGreaterThan(0);
+    const disposed = await page.evaluate(() => {
+      window.view.setCommit(0);
+      window.view.dispose();
+      window.view.setCommit(1);
+      return window.clock.frames;
+    });
+
+    expect(await settled(page)).toBe(disposed);
   });
 });

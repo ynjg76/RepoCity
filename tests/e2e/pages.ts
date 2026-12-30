@@ -1,12 +1,23 @@
 import { gzipSync } from 'node:zlib';
 import type { Page } from '@playwright/test';
 import { encodeHistory, type History } from '../../src/core/history';
-import type { CityView } from '../../src/site/view/scene';
+import type { CameraPose, CityView } from '../../src/site/view/scene';
 
 declare global {
   interface Window {
     view: CityView;
     picks: (number | null)[];
+    /** For tests that listen to the camera. */
+    reports: CameraPose[];
+    clock: {
+      /** How many frames were drawn. */
+      frames: number;
+      /**
+       * The milliseconds that the next frames take. Later ones take 100, as on a slow device. The
+       * view then leaves out the soft shadows, which would take most of the time in these tests.
+       */
+      steps: number[];
+    };
   }
 }
 
@@ -37,11 +48,37 @@ export function galleryWith(h: History): Readonly<Record<string, string | Buffer
   };
 }
 
-/** Opens a page with nothing but a view, as `window.view`, and its picks, as `window.picks`. */
+/**
+ * Opens a page with nothing but a view, as `window.view`, and its picks, as `window.picks`. Its
+ * frames follow `window.clock`, so that a slow computer cannot change what they show.
+ */
 export async function openView(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const request = window.requestAnimationFrame.bind(window);
+    window.clock = { frames: 0, steps: [] };
+    let now = 0;
+    window.requestAnimationFrame = (callback) =>
+      request(() => {
+        window.clock.frames++;
+        now += window.clock.steps.shift() ?? 100;
+        callback(now);
+      });
+  });
   await serve(page, { '/view.html': VIEW_PAGE });
   await page.goto('/view.html');
   await page.waitForFunction(() => window.view !== undefined);
+}
+
+/** Waits until the view stops drawing, and returns how many frames it has drawn in all. */
+export function settled(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    let before = -1;
+    while (before !== window.clock.frames) {
+      before = window.clock.frames;
+      await new Promise((done) => setTimeout(done, 300));
+    }
+    return before;
+  });
 }
 
 const VIEW_PAGE = `<!doctype html>
@@ -51,6 +88,7 @@ const VIEW_PAGE = `<!doctype html>
   import '/src/site/styles.css';
   import { createCityView } from '/src/site/view/scene.ts';
   window.picks = [];
+  window.reports = [];
   const view = createCityView(document.querySelector('canvas'));
   view.onPick((file) => window.picks.push(file));
   window.view = view;

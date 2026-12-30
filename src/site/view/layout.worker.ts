@@ -21,10 +21,15 @@ function reply(h: History): WorkerReply {
     const layouts = splitEras(h).map((era) => ({ era, layout: centered(layoutEra(h, era)) }));
     return { kind: 'done', layouts };
   } catch (error) {
-    // How layoutEra reports its limits. Anything else reaches the page as the worker's error.
-    if (error instanceof RangeError) return { kind: 'too-large', detail: error.message };
+    // Anything else reaches the page as the worker's error.
+    if (isLimit(error)) return { kind: 'too-large', detail: error.message };
     throw error;
   }
+}
+
+/** Whether layoutEra found the city too large. A stack overflow is a RangeError as well. */
+function isLimit(error: unknown): error is RangeError {
+  return error instanceof RangeError && error.message.startsWith('A city holds at most');
 }
 
 function centered({ plots, districts, width, depth }: Layout): Layout {

@@ -27,7 +27,11 @@ export interface CityView {
   focus(file: number): void;
   getCamera(): CameraPose;
   setCamera(p: CameraPose): void;
-  /** Reports every movement of the camera, at most once per drawn frame. */
+  /**
+   * Reports where the camera is while the visitor or `focus` moves it, or the edge of a smaller
+   * era: once per drawn frame, and last of all where it stops. `show` and `setCamera` are not
+   * reported.
+   */
   onCameraChange(cb: (p: CameraPose) => void): void;
   dispose(): void;
 }
@@ -86,6 +90,19 @@ function drawingView(canvas: HTMLCanvasElement, renderer: WebGLRenderer): CityVi
     painter.drawNow();
   }
 
+  /** Resizes when the window moves to a screen with another pixel ratio. */
+  function followPixelRatio(): void {
+    // The query stops matching with the first change, so each one needs a new query.
+    matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+      'change',
+      () => {
+        resize();
+        followPixelRatio();
+      },
+      { once: true, signal: life.signal },
+    );
+  }
+
   /** Fits everything around the city to its current ground. */
   function settle(shown: City): void {
     stage.fit(shown);
@@ -114,6 +131,7 @@ function drawingView(canvas: HTMLCanvasElement, renderer: WebGLRenderer): CityVi
 
   const resizeObserver = new ResizeObserver(resize);
   resizeObserver.observe(canvas);
+  followPixelRatio();
   listenForClicks(canvas, pick, life.signal);
   canvas.addEventListener(
     'webglcontextlost',
