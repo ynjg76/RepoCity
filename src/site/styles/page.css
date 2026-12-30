@@ -4,7 +4,9 @@ main {
   z-index: 0;
   inset: 0;
   display: grid;
-  grid-template: auto minmax(0, 1fr) / 324px 1fr minmax(0, 340px);
+  /* The tools give way before the legend and the heading are squeezed, and wrap their row. */
+  grid-template: auto minmax(0, 1fr) / minmax(0, 324px) 1fr minmax(240px, 340px);
+  column-gap: 12px;
   padding: 48px max(56px, env(safe-area-inset-right)) 138px max(56px, env(safe-area-inset-left));
   /* The city can be turned and zoomed through everything that is not a control. */
   pointer-events: none;
@@ -155,6 +157,7 @@ h1 span {
 
 .tool-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 22px;
 }
 
