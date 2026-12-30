@@ -4,7 +4,7 @@ export const DELETED = -1;
 export const BINARY = -2;
 
 const VERSION = 1;
-const MAX_FILES = 200_000;
+export const MAX_FILES = 200_000;
 /** SHA-1 or SHA-256 object name. */
 const HASH_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i;
 
