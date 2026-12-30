@@ -19,7 +19,8 @@
   top: 100%;
   right: 0;
   left: 0;
-  max-height: calc(100dvh - 220px);
+  /* As far as the bar, or a few of them. */
+  max-height: max(132px, calc(100dvh - 275px));
   padding: 0;
   overflow-y: auto;
   background: var(--card);
@@ -50,13 +51,14 @@
 }
 
 .legend {
-  grid-area: 2 / 3;
+  grid-area: 2 / 2;
   align-self: end;
   justify-self: end;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   width: 200px;
-  max-height: 100%;
+  max-height: calc(100% - var(--apart));
+  margin-top: var(--apart);
 }
 
 .legend ul {
@@ -69,7 +71,11 @@
   font-size: 15px;
 }
 
-/* The whole list can be longer than its place. The short one leaves the city to the mouse. */
+/* The whole list can be of any length, so it scrolls by itself, with some four rows in view or more. */
+.legend:has([aria-expanded='true']) {
+  min-height: 124px;
+}
+
 .legend:has([aria-expanded='true']) ul {
   pointer-events: auto;
 }
@@ -79,6 +85,10 @@
   align-items: center;
   gap: 10px;
   line-height: 18px;
+}
+
+.legend span {
+  overflow-wrap: anywhere;
 }
 
 .legend b {
@@ -193,14 +203,18 @@
   }
 
   .legend {
-    grid-area: 4 / 1;
+    grid-area: 3 / 1;
     justify-self: stretch;
     width: auto;
-    max-height: 45vh;
+  }
+
+  /* Leaves some of the city in view. */
+  .legend:has([aria-expanded='true']) {
+    max-height: min(100% - var(--apart), 45vh);
   }
 
   .legend ul {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
     gap: 4px 24px;
     font-size: 13px;
   }
@@ -227,47 +241,5 @@
     width: auto;
     max-width: none;
     transform: none !important;
-  }
-}
-
-/*
- * Too low to stand everything around the city: all but the timeline is one column that scrolls
- * above it, with the city behind. The legend stays at the bottom when there is room to spare.
- */
-@media (max-height: 380px), (max-height: 500px) and (max-width: 680px) {
-  main[data-screen='city'] {
-    bottom: calc(100px + env(safe-area-inset-bottom));
-    display: flex;
-    flex-direction: column;
-    gap: 32px;
-    padding: 8px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left));
-    overflow-y: auto;
-  }
-
-  main[data-screen='city'] > :is(.tools, .heading, .replay-note, .legend) {
-    position: static;
-    flex: none;
-    pointer-events: auto;
-  }
-
-  main[data-screen='city'] > .timeline {
-    bottom: calc(12px + env(safe-area-inset-bottom));
-  }
-
-  main[data-screen='city'] > .heading {
-    margin: 0;
-    align-self: stretch;
-    text-align: left;
-  }
-
-  main[data-screen='city'] > .legend {
-    align-self: stretch;
-    width: auto;
-    max-height: none;
-    margin-top: auto;
-  }
-
-  main[data-screen='city'] .legend ul {
-    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   }
 }

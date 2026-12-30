@@ -103,8 +103,8 @@ export function createTimeline(h: History, onCommit: (commit: number) => void): 
   function onKey(event: KeyboardEvent): void {
     const { key, shiftKey } = event;
     const target = event.target as Element;
-    // Anything else that takes keys has a use of its own for them.
-    if (target.closest('a, button, input') && !element.contains(target)) return;
+    // Anything else that takes keys has a use of its own for them, as the long list of languages.
+    if (target.closest('a, button, input, [tabindex="0"]') && !element.contains(target)) return;
     if (event.altKey || event.ctrlKey || event.metaKey) {
       if (target === range && SLIDER_KEY.test(key)) sitOut();
       return;

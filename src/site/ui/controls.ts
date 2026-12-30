@@ -21,13 +21,15 @@ export interface ControlsParts {
   readonly actions: Actions;
   readonly roofOnScreen: (file: number) => Point | null;
   readonly announce: (text: string) => void;
-  /** Where the search goes. The rest goes on the page. */
+  /** Where the search goes. */
   readonly tools: HTMLElement;
+  /** Where the legend goes, and below that, in `main`, the timeline. */
+  readonly above: HTMLElement;
   readonly main: HTMLElement;
 }
 
 export function createControls(parts: ControlsParts): Controls {
-  const { city, actions, roofOnScreen, announce, tools, main } = parts;
+  const { city, actions, roofOnScreen, announce, tools, above, main } = parts;
   let commit = parts.commit;
   const search = createSearch(city.history, commit, actions, announce);
   const legend = createLegend();
@@ -35,7 +37,8 @@ export function createControls(parts: ControlsParts): Controls {
   const timeline = createTimeline(city.history, actions.setCommit);
   timeline.setCommit(commit);
   tools.append(search.element);
-  main.append(legend.element, timeline.element);
+  above.append(legend.element);
+  main.append(timeline.element);
   let details: Details | undefined;
 
   function closeDetails(): void {

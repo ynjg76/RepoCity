@@ -49,18 +49,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* With a gallery the words can be longer than the window. They then scroll, and the city stays. */
-[data-screen='home']:has(.gallery:not([hidden])),
-[data-screen='error']:has(.gallery:not([hidden])) {
-  padding-bottom: 16px;
-  overflow-y: auto;
-}
-
-[data-screen='home']:has(.gallery:not([hidden])) .heading,
-[data-screen='error']:has(.gallery:not([hidden])) .heading {
-  pointer-events: auto;
-}
-
 /* On a phone, two columns. */
 @media (max-width: 600px) {
   .gallery {

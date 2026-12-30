@@ -28,6 +28,8 @@ export function createPage(
   const announcer = create('p', 'visually-hidden');
   announcer.setAttribute('role', 'status');
   const announce = (text: string) => void (announcer.textContent = text);
+  /** What scrolls when the window is too low, with the canvas in it. Below it is the timeline. */
+  const above = main.querySelector<HTMLElement>('.above')!;
 
   const heading = createHeading();
   const tools = createTools(actions, announce);
@@ -36,13 +38,18 @@ export function createPage(
   const home = create('section', 'home', box.element, gallery);
   const replayNote = createReplayNote();
   heading.element.append(home);
-  main.append(tools.element, heading.element, replayNote.element, announcer);
+  above.append(tools.element, heading.element);
+  main.append(replayNote.element, announcer);
   main.append(createDropZone(actions.openFile));
   // Web fonts change the size of the words, which the city is kept clear of.
   void document.fonts.ready.then(() => frame());
   // From here on the city can be behind the words, which the styles then set apart.
   const backWords = () => void (main.dataset['moved'] = '');
-  main.addEventListener('scroll', backWords);
+  above.addEventListener('scroll', backWords);
+  // The words leave the pointer to the city, unless it is needed to scroll them.
+  const fit = new ResizeObserver(() => {
+    above.toggleAttribute('data-scrolls', above.scrollHeight > above.clientHeight);
+  });
   // A longer list of languages can reach over the city.
   main.addEventListener('click', ({ target }) => {
     if ((target as Element).closest('.legend button')) backWords();
@@ -79,6 +86,7 @@ export function createPage(
     at = { shown: screen.kind === 'city' ? screen.commit : 0, latest };
     // The styles arrange the page by this, and leave room for the city accordingly.
     main.dataset['screen'] = screen.kind;
+    above.scrollTop = 0;
     delete main.dataset['moved'];
     // Without a drawing, there is nothing for the words about a city to be about.
     const isDrawn = screen.kind !== 'city' || screen.canExplore;
@@ -93,6 +101,7 @@ export function createPage(
 
     if (screen.kind === 'city') showCity(screen);
     else showWords(screen);
+    for (const part of [above, ...above.children]) fit.observe(part);
     // The words and controls are in their places now, so the city can be kept clear of them.
     frame();
     // The city was placed for the last commit, and another can reach under the words.
@@ -150,7 +159,7 @@ export function createPage(
     heading.setNotices(notices);
     announce([`${name}: ${summarize(commit, counts)}.`, ...notices].join(' '));
     const parts = { city, commit, counts, actions, roofOnScreen, announce, main };
-    controls = createControls({ ...parts, tools: tools.element });
+    controls = createControls({ ...parts, tools: tools.element, above });
     update = (commit) => {
       const counts = countAt(commit);
       summarize(commit, counts);

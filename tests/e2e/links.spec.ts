@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { openCity, ownerWith, test } from './pages';
+import { openCity, ownerWith, showWords, test } from './pages';
 import { CITY, drawn, share, slider, townOf } from './town';
 
 /**
@@ -16,17 +16,10 @@ const SHRUNK = townOf(
 /** The middle of the Go roof in the picture of the city alone. */
 async function markOnScreen(page: Page): Promise<{ x: number; y: number; size: number }> {
   await drawn(page);
-  await page.evaluate(() => {
-    for (const element of document.querySelectorAll<HTMLElement>('main > :not(canvas)')) {
-      element.style.transition = 'none';
-      element.style.opacity = '0';
-    }
-  });
+  await showWords(page, false);
   const png = (await page.screenshot()).toString('base64');
+  await showWords(page, true);
   return page.evaluate(async (png) => {
-    for (const element of document.querySelectorAll<HTMLElement>('main > :not(canvas)')) {
-      element.style.removeProperty('opacity');
-    }
     const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
     const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
     const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;

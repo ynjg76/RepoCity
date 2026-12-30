@@ -20,6 +20,12 @@ export const TOWN = townOf([
   ),
 ]);
 
+/** Thirty languages. */
+export const MANY_EXTENSIONS = (
+  'js ejs html go yml md css py rb ts rs java kt swift c cpp cs php lua sh pl hs ml scala clj ex ' +
+  'erl dart r jl'
+).split(' ');
+
 export function townOf(files: readonly (readonly [path: string, ...changes: Change[]])[]): History {
   const h = historyOf(6, files);
   const commits = HASHES.map((hash, month) => ({ hash, time: Date.UTC(2020, month, 15) / 1000 }));

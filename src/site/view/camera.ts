@@ -185,7 +185,7 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
     // a link to a view shows it as it was seen.
     shiftPicture(roomShift);
     // Where the city has to lie under the words, the styles back them from the start.
-    canvas.parentElement?.toggleAttribute('data-crowded', !clearPanels(pose));
+    canvas.closest('main')?.toggleAttribute('data-crowded', !clearPanels(pose));
     if (isTaken) return;
     camera.position.copy(pose.position);
     controls.target.copy(pose.target);

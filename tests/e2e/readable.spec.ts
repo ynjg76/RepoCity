@@ -57,9 +57,9 @@ async function leastContrast(page: Page): Promise<{ text: string; ratio: number 
       // A list can scroll, and then hides what is beyond its ends.
       // So can the page, above a timeline that stays.
       const list = parent.closest('ul')?.getBoundingClientRect();
-      const page = parent.closest('.timeline')
+      const page = parent.closest('.timeline, .replay-note')
         ? new DOMRect(0, 0, innerWidth, innerHeight)
-        : document.querySelector('main')!.getBoundingClientRect();
+        : document.querySelector('.above')!.getBoundingClientRect();
       for (const { x, y, width, height } of range.getClientRects()) {
         const isShown = [list ?? page, page].every((view) => y >= view.top && y + height <= view.bottom);
         if (width > 0 && isShown) found.push({ text: node.textContent!, color, x, y, width, height });
@@ -119,8 +119,8 @@ async function paintedOver(page: Page): Promise<readonly string[]> {
         range.selectNodeContents(node);
         const text = range.getBoundingClientRect();
         // What has scrolled out of the page is not painted at all.
-        const end = document.querySelector('main')!.getBoundingClientRect().bottom;
-        if (!earlier.matches('.timeline') && text.bottom > end) continue;
+        const end = document.querySelector('.above')!.getBoundingClientRect().bottom;
+        if (!earlier.matches('.timeline, .replay-note') && text.bottom > end) continue;
         for (const later of parts.slice(i + 1)) {
           const box = later.getBoundingClientRect();
           // The backing reaches this far around its part.

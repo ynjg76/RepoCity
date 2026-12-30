@@ -31,6 +31,9 @@ export function createLegend(): Legend {
     rows.splice(listed.length).forEach(({ element }) => element.remove());
     listed.forEach((count, i) => rows[i]!.show(count));
 
+    // The whole list can scroll by itself, for which some browsers need it to have the focus.
+    if (isWhole) list.tabIndex = 0;
+    else list.removeAttribute('tabindex');
     more.hidden = counts.length <= FEW;
     more.setAttribute('aria-expanded', String(isWhole));
     setText(more, isWhole ? 'Show fewer' : `${counts.length - FEW} more`);

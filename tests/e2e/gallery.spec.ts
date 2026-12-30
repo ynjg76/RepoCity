@@ -124,8 +124,8 @@ for (const [width, height] of [
       await expect(links(page).nth(i)).toBeInViewport({ ratio: 0.98 });
     }
     const sideways = await page.evaluate(() => {
-      const main = document.querySelector('main')!;
-      return main.scrollWidth - main.clientWidth;
+      const above = document.querySelector('.above')!;
+      return above.scrollWidth - above.clientWidth;
     });
     expect(sideways).toBeLessThanOrEqual(0);
   });

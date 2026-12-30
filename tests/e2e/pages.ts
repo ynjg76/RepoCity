@@ -204,6 +204,17 @@ const PANELS = '.tools, .heading > h1, .heading > p, .home > *, .legend, .replay
 const TABLE = { color: [68, 77, 72], within: 26 };
 const STEP = 4;
 
+/** Shows the words and controls again, or hides them, so that a picture is of the city alone. */
+export async function showWords(page: Page, isShown: boolean): Promise<void> {
+  await page.evaluate((isShown) => {
+    const words = 'main > :not(.above, canvas), .above > :not(canvas)';
+    for (const { style } of document.querySelectorAll<HTMLElement>(words)) {
+      style.transition = isShown ? '' : 'none';
+      style.opacity = isShown ? '' : '0';
+    }
+  }, isShown);
+}
+
 /**
  * Looks at the canvas alone, and counts the points where the city shows: under the words and
  * controls, and in the open. Points are a few pixels apart.
@@ -216,17 +227,13 @@ export async function cityOnScreen(page: Page): Promise<{ covered: number; open:
       .map((element) => element.getBoundingClientRect())
       .filter(({ width, height }) => width > 0 && height > 0)
       .map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
-    for (const element of document.querySelectorAll<HTMLElement>('main > :not(canvas)')) {
-      element.style.opacity = '0';
-    }
     return boxes;
   }, PANELS);
+  await showWords(page, false);
   const png = (await page.screenshot()).toString('base64');
+  await showWords(page, true);
   return page.evaluate(
     async ({ png, boxes, table, step }) => {
-      for (const element of document.querySelectorAll<HTMLElement>('main > :not(canvas)')) {
-        element.style.removeProperty('opacity');
-      }
       const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
       const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
       const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
@@ -274,18 +281,13 @@ export async function paintAroundPanels(page: Page): Promise<number> {
       .map((element) => element.getBoundingClientRect())
       .filter(({ width, height }) => width > 0 && height > 0)
       .map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
-    for (const element of document.querySelectorAll<HTMLElement>('main > :not(canvas)')) {
-      element.style.transition = 'none';
-      element.style.opacity = '0';
-    }
     return boxes;
   }, PANELS);
+  await showWords(page, false);
   const bare = (await page.screenshot()).toString('base64');
+  await showWords(page, true);
   return page.evaluate(
     async ({ whole, bare, boxes }) => {
-      for (const element of document.querySelectorAll<HTMLElement>('main > :not(canvas)')) {
-        element.style.removeProperty('opacity');
-      }
       const read = async (png: string) => {
         const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
         const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));

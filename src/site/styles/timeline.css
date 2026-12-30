@@ -1,11 +1,7 @@
-/* The bar at the bottom of the window. `--room` in page.css leaves space for it. */
+/* The bar at the bottom of the window. page.css places it. */
 .timeline {
   --handle: 10px;
 
-  position: fixed;
-  right: max(56px, env(safe-area-inset-right));
-  bottom: calc(48px + env(safe-area-inset-bottom));
-  left: max(56px, env(safe-area-inset-left));
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
@@ -125,9 +121,6 @@
 /* On a phone the date goes under the slider, which then has room to be dragged. */
 @media (max-width: 600px) {
   .timeline {
-    right: max(16px, env(safe-area-inset-right));
-    bottom: calc(12px + env(safe-area-inset-bottom));
-    left: max(16px, env(safe-area-inset-left));
     grid-template-columns: auto 1fr;
     column-gap: 16px;
   }
