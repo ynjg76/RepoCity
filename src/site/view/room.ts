@@ -1,3 +1,9 @@
+import type { Box } from './clear';
+
+/** What stands in front of the canvas, part by part, so that the gaps between them stay usable. */
+const PANELS =
+  '.tools, .heading > h1, .heading > p, .heading > ul, .home > *, .legend, .replay-note, .timeline';
+
 /** The space, in pixels, that the page needs along each edge of the window. */
 export interface Room {
   readonly top: number;
@@ -14,4 +20,19 @@ export function readRoom(canvas: Element): Room {
   const sides = getComputedStyle(canvas).getPropertyValue('--room').trim().split(/\s+/);
   const [top = 0, right = 0, bottom = 0, left = 0] = sides.map((side) => Number(side) || 0);
   return { top, right, bottom, left };
+}
+
+/** Where the words and controls are now, from the top left of the canvas. */
+export function readPanels(canvas: Element): readonly Box[] {
+  const origin = canvas.getBoundingClientRect();
+  return Array.from(canvas.ownerDocument.querySelectorAll(PANELS), (panel) =>
+    panel.getBoundingClientRect(),
+  )
+    .filter(({ width, height }) => width > 0 && height > 0)
+    .map(({ left, top, right, bottom }) => ({
+      left: left - origin.left,
+      top: top - origin.top,
+      right: right - origin.left,
+      bottom: bottom - origin.top,
+    }));
 }

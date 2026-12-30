@@ -26,6 +26,8 @@ export interface GalleryOptions {
   /** Where to clone a repo from. */
   readonly urlOf: (repo: string) => string;
   readonly log: (line: string) => void;
+  /** How long one clone may take. */
+  readonly cloneLimitMs?: number | undefined;
 }
 
 /** The repos that gallery.json names. Throws unless every one is safe to clone and to store. */
@@ -83,10 +85,11 @@ export async function eachWithLimit<T, R>(
 async function buildRepo(
   repo: string,
   folder: string,
-  { urlOf, log }: GalleryOptions,
+  { urlOf, log, cloneLimitMs }: GalleryOptions,
 ): Promise<GalleryEntry> {
   const started = performance.now();
-  const history = await withClone(urlOf(repo), (clone) => extractHistory(clone, repo));
+  const read = (clone: string) => extractHistory(clone, repo);
+  const history = await withClone(urlOf(repo), read, cloneLimitMs);
   const data = await checkShowable(history);
   const file = fileNameOf(repo);
   await writeFile(join(folder, file), data);

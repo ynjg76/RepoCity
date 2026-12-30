@@ -1,6 +1,14 @@
 import { expect, type Page } from '@playwright/test';
-import { historyUrl, openCity, ownerWith, test, treeUrl } from './pages';
-import { CITY, drawn, REPO, search, TOWN } from './town';
+import { paintAroundPanels, cityOnScreen, historyUrl, openCity, ownerWith, test, treeUrl } from './pages';
+import { CITY, drawn, REPO, search, slider, TOWN, townOf } from './town';
+
+/** Many files in several folders, so that the city is large and has towers up to its edges. */
+const CROWD = townOf(
+  Array.from({ length: 900 }, (_, i) => {
+    const lines = i % 11 === 0 ? 3000 : 40 + (i % 7) * 30;
+    return [`part${i % 9}/${i}.js`, [0, lines]] as const;
+  }),
+);
 
 const TREE = {
   sha: 'a'.repeat(40),
@@ -99,6 +107,37 @@ for (const [width, height] of [[1280, 720], [390, 844], [844, 390]] as const) {
     });
   });
 }
+
+for (const [width, height] of [[1440, 900], [1280, 720], [390, 844]] as const) {
+  test.describe(`the opening view at ${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+
+    test('has no part of the city covered or faded by a panel', async ({ page }) => {
+      await openCity(page, CITY, ownerWith(CROWD));
+
+      const city = await cityOnScreen(page);
+      expect(city.covered).toBe(0);
+      // Framed clear of the panels, and not shrunk away to get there.
+      expect(city.open * 16).toBeGreaterThan(0.1 * width * height);
+      expect(await paintAroundPanels(page)).toBe(0);
+    });
+  });
+}
+
+test('backs the words once the history has moved, since the city may have grown', async ({ page }) => {
+  await openCity(page, CITY, ownerWith(TOWN));
+  await expect(page.locator('main')).not.toHaveAttribute('data-moved');
+  await slider(page).fill('1');
+
+  await expect(page.locator('main')).toHaveAttribute('data-moved');
+});
+
+test('backs the words once the list of languages has grown', async ({ page }) => {
+  await openCity(page, CITY, ownerWith(TOWN));
+  await page.getByRole('button', { name: /more$/ }).click();
+
+  await expect(page.locator('main')).toHaveAttribute('data-moved');
+});
 
 test('leaves the city to the mouse between and behind the words', async ({ page }) => {
   await openCity(page, CITY, ownerWith(TOWN));

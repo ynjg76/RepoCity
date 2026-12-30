@@ -13,6 +13,7 @@ import {
 import { decodeHistory } from '../../src/core/history';
 import { historyOf } from '../core/histories';
 import { commit, git, init, lines, root, useTempRepo, write } from '../extractor/gitRepo';
+import { silentServer } from './silentServer';
 
 useTempRepo();
 
@@ -26,12 +27,17 @@ function seed(): string {
   return pathToFileURL(join(root, 'repo')).href;
 }
 
-async function build(repos: readonly string[], urls: Readonly<Record<string, string>>) {
+async function build(
+  repos: readonly string[],
+  urls: Readonly<Record<string, string>>,
+  cloneLimitMs?: number,
+) {
   const outDir = join(root, 'public', 'gallery');
   const printed: string[] = [];
   const code = await buildGallery({
     repos,
     outDir,
+    cloneLimitMs,
     urlOf: (repo) => urls[repo] ?? pathToFileURL(join(root, 'no-such-repo')).href,
     log: (line) => void printed.push(line),
   });
@@ -82,6 +88,22 @@ describe('buildGallery', () => {
     const failure = printed.find((line) => line.startsWith('o/gone'))!;
     expect(failure).toMatch(/^o\/gone: failed: git clone .*not.*$/);
     expect(failure).not.toMatch(/\n|^\s+at /);
+  });
+
+  it('counts a repo that does not answer as failed, and builds the others', async () => {
+    const url = seed();
+    const server = await silentServer();
+
+    const { code, index, printed } = await build(
+      ['o/hangs', 'o/r'],
+      { 'o/hangs': server.url, 'o/r': url },
+      1000,
+    );
+
+    expect(code).toBe(0);
+    expect(index()).toMatchObject([{ repo: 'o/r' }]);
+    expect(printed).toContainEqual(expect.stringMatching(/^o\/hangs: failed: git clone took longer/));
+    server.close();
   });
 
   it('keeps the old gallery and exits 1 if every repo fails', async () => {

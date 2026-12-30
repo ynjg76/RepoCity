@@ -36,8 +36,17 @@ export function createPage(
   const home = create('section', 'home', box.element, gallery);
   const replayNote = createReplayNote();
   heading.element.append(home);
-  main.append(tools.element, heading.element, replayNote, announcer);
+  main.append(tools.element, heading.element, replayNote.element, announcer);
   main.append(createDropZone(actions.openFile));
+  // Web fonts change the size of the words, which the city is kept clear of.
+  void document.fonts.ready.then(refit);
+  // From here on the city can be behind the words, which the styles then set apart.
+  const backWords = () => void (main.dataset['moved'] = '');
+  main.addEventListener('scroll', backWords);
+  // A longer list of languages can reach over the city.
+  main.addEventListener('click', ({ target }) => {
+    if ((target as Element).closest('.legend button')) backWords();
+  });
 
   let controls: Controls | undefined;
   let update: ((commit: number) => void) | undefined;
@@ -55,7 +64,7 @@ export function createPage(
     const isDrawn = screen.kind !== 'city' || screen.canExplore;
     heading.element.hidden = !isDrawn;
     home.hidden = screen.kind === 'loading' || screen.kind === 'city';
-    replayNote.hidden = !(screen.kind === 'city' && screen.city.isToday && isDrawn);
+    replayNote.element.hidden = !(screen.kind === 'city' && screen.city.isToday && isDrawn);
     tools.reset({
       open: home.hidden,
       share: screen.kind === 'city' && screen.city.isShareable && isDrawn,
@@ -64,6 +73,8 @@ export function createPage(
 
     if (screen.kind === 'city') showCity(screen);
     else showWords(screen);
+    // The words and controls are in their places now, so the city can be kept clear of them.
+    refit();
     if (hadFocus) refocus(screen, focused!);
   }
 
@@ -98,6 +109,7 @@ export function createPage(
   }
 
   function showCity({ city, commit, canExplore }: Extract<Screen, { kind: 'city' }>): void {
+    replayNote.advise(city.replayWouldHelp);
     const name = city.history.repo.slice(0, LONGEST_NAME);
     const countAt = createLanguageCounter(city.history);
     const summarize = (commit: number, counts: readonly LanguageCount[]) => {
@@ -131,17 +143,28 @@ export function createPage(
 
   return {
     show,
-    setCommit: (commit) => update?.(commit),
+    setCommit(commit) {
+      // The city of another time can be larger than the one that was framed.
+      backWords();
+      update?.(commit);
+    },
     select: (file) => controls?.select(file),
     cameraMoved() {
-      // From now on the city can be behind the words, which the styles then set apart.
-      main.dataset['moved'] = '';
+      backWords();
       controls?.cameraMoved();
     },
   };
 }
 
-function createReplayNote(): HTMLElement {
+/** Says that there is only today, and how to get the rest if there is a way. */
+function createReplayNote() {
   const link = createOutsideLink('turn on replay', REPLAY_HELP);
-  return create('p', 'replay-note', 'Only today can be shown. The owner of this repo can ', link, ' to add its history.');
+  const advice = [' The owner of this repo can ', link, ' to add its history.'];
+  const element = create('p', 'replay-note');
+  return {
+    element,
+    advise(isHelpful: boolean): void {
+      element.replaceChildren('Only today can be shown.', ...(isHelpful ? advice : []));
+    },
+  };
 }

@@ -14,9 +14,8 @@
   --ink-hover: #fdf3df;
   --ink-pressed: #dfcda9;
   --problem: #ffb59c;
-  /* Behind the text around a city. At first it is as the table looks in the light: not to be seen. */
-  --backing: #424b45;
-  --backing-blur: 10px;
+  /* Behind the words once the city can be behind them. At first it is kept clear of them. */
+  --backing: transparent;
   --backing-edge: 12px;
 
   /* The wooden model. The 3D view reads these too, so they must be plain hex colors. */
@@ -176,7 +175,7 @@ a:hover,
 .replay-note,
 .timeline {
   background: var(--backing);
-  box-shadow: 0 0 var(--backing-blur) var(--backing-edge) var(--backing);
+  box-shadow: 0 0 0 var(--backing-edge) var(--backing);
   transition:
     background-color 200ms,
     box-shadow 200ms;

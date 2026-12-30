@@ -197,6 +197,7 @@ test.describe("today's city", () => {
       await expect(summary(page)).toHaveText('Today, 2 files');
       await expect(page.locator('.notices')).toHaveText(reason);
       await expect(said(page)).toContainText(reason);
+      await expect(page.locator('.replay-note')).toHaveText('Only today can be shown.');
     });
   }
 });

@@ -1,7 +1,7 @@
 import { gzipSync } from 'node:zlib';
 import { expect, type Page } from '@playwright/test';
 import { encodeHistory } from '../../src/core/history';
-import { serve, test, type Answer } from './pages';
+import { paintAroundPanels, cityOnScreen, serve, test, type Answer } from './pages';
 import { box, heading, REPO, slider, TOWN } from './town';
 
 const REPOS = [REPO, ...Array.from({ length: 9 }, (_, i) => `purduesigbots/project-${i}`)];
@@ -130,3 +130,30 @@ for (const [width, height] of [
     expect(sideways).toBeLessThanOrEqual(0);
   });
 }
+
+for (const [width, height] of [
+  [1440, 900],
+  [1280, 720],
+  [390, 844],
+] as const) {
+  test(`covers and fades none of the city on home at ${width}x${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await goHome(page);
+    await expect(links(page)).toHaveCount(10);
+
+    const city = await cityOnScreen(page);
+    expect(city.covered).toBe(0);
+    expect(city.open).toBeGreaterThan(1000);
+    expect(await paintAroundPanels(page)).toBe(0);
+  });
+}
+
+test('backs the words once home has scrolled over the city', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await goHome(page);
+  await expect(links(page)).toHaveCount(10);
+
+  await links(page).last().scrollIntoViewIfNeeded();
+
+  await expect(page.locator('main')).toHaveAttribute('data-moved');
+});

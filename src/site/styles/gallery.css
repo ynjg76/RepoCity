@@ -61,7 +61,7 @@
   pointer-events: auto;
 }
 
-/* On a phone, two columns, with the city below them. */
+/* On a phone, two columns. */
 @media (max-width: 600px) {
   .gallery {
     margin-top: 20px;
@@ -87,10 +87,5 @@
 
   .gallery .size {
     font-size: 11.5px;
-  }
-
-  [data-screen='home']:has(.gallery:not([hidden])) canvas,
-  [data-screen='error']:has(.gallery:not([hidden])) canvas {
-    --room: 590 0 0 0;
   }
 }

@@ -13,7 +13,6 @@ main {
 /* Once the camera has moved, a city can be behind anything. */
 main[data-moved] {
   --backing: var(--card);
-  --backing-blur: 0px;
 }
 
 [data-moved] .field {

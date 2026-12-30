@@ -4,9 +4,10 @@ import { mkdirSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { githubUrl, withClone } from '../../scripts/clone';
 import { commit, root, useTempRepo, write } from '../extractor/gitRepo';
+import { silentServer } from './silentServer';
 
 useTempRepo();
 
@@ -30,6 +31,20 @@ describe('withClone', () => {
     expect(inside).toContain('HEAD');
     expect(inside).not.toContain('a.js');
     expect(() => readdirSync(clone)).toThrow('ENOENT');
+  });
+
+  it('stops a clone that takes too long, and deletes its folder', async () => {
+    const server = await silentServer();
+    const temporary = join(root, 'tmp');
+    mkdirSync(temporary);
+    vi.stubEnv('TMPDIR', temporary);
+
+    const clone = withClone(server.url, async () => {}, 1000);
+
+    await expect(clone).rejects.toThrow('git clone took longer than 1 s');
+    expect(await server.hungUp()).toBeGreaterThan(0);
+    expect(readdirSync(temporary)).toEqual([]);
+    server.close();
   });
 
   it.each(['SIGINT', 'SIGTERM'] as const)(

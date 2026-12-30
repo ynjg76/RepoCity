@@ -1,6 +1,7 @@
 import { MathUtils, PerspectiveCamera, Vector3 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { easing } from './motion';
+import { placeClear, type Box } from './clear';
 import type { Room } from './room';
 
 export interface CameraPose {
@@ -41,11 +42,17 @@ export interface Bounds {
 
 export interface CityCamera {
   readonly camera: PerspectiveCamera;
-  /** Centers the view in what `room` leaves of the window. */
-  resize(width: number, height: number, room: Room): void;
+  /**
+   * Centers the view in what `room` leaves of the window, and moves the picture from there as far
+   * as keeps the points given to `frame` clear of the `panels`.
+   */
+  resize(width: number, height: number, room: Room, panels: readonly Box[]): void;
   /** Keeps the target inside `bounds`. Zooming out ends when a ball of radius `reach` fits. */
   limit(bounds: Bounds, reach: number): void;
-  /** Shows all the points from the default direction, also after a resize, until it is moved. */
+  /**
+   * Shows all the points from the default direction, clear of the panels where there is room, also
+   * after a resize, until it is moved.
+   */
   frame(points: readonly Vector3[]): void;
   /** Moves toward a point, keeping the compass direction. */
   focus(point: Vector3, snap: boolean): void;
@@ -74,10 +81,18 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
 
   let bounds: Bounds = { width: 0, depth: 0, height: 0 };
   let reach = 0;
-  /** What the first view shows, until something else moves the camera. */
+  /** What the first view shows. */
   let framed: readonly Vector3[] = [];
+  /** Whether something else has moved the camera since, which the first view then leaves alone. */
+  let isTaken = false;
   /** The free shares of the window's width and height. */
   let free = { across: 1, along: 1 };
+  let size = { width: 1, height: 1 };
+  let panels: readonly Box[] = [];
+  /** From the middle of the window to the middle of what the room leaves of it. */
+  let roomShift = { x: 0, y: 0 };
+  /** How far back the framed view is, which the limit of the zoom has to allow. */
+  let framedDistance = 0;
   let goal: { readonly position: Vector3; readonly target: Vector3 } | undefined;
   /** The pose after the last step, or the one set since. */
   const known = { position: new Vector3(), target: new Vector3() };
@@ -93,7 +108,7 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
   };
 
   const takeOver = () => {
-    framed = [];
+    isTaken = true;
     goal = undefined;
   };
   controls.addEventListener('start', takeOver);
@@ -124,28 +139,71 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
 
   const applyDistances = () => {
     const { across, along } = edgesOf(camera, free);
-    controls.maxDistance = Math.max(MIN_DISTANCE, (1.5 * reach) / Math.min(across, along));
+    const farthest = (1.5 * reach) / Math.min(across, along);
+    controls.maxDistance = Math.max(MIN_DISTANCE, farthest, framedDistance);
     camera.far = 20 * controls.maxDistance;
+  };
+
+  /** Moves the picture, not the camera, so that its middle is this far from the window's. */
+  const shiftPicture = ({ x, y }: { x: number; y: number }) => {
+    camera.setViewOffset(size.width, size.height, -x, -y, size.width, size.height);
+  };
+
+  /** Where the framed points would be in the window, seen like this, relative to the anchor. */
+  const outlineSeen = (pose: ReturnType<typeof poseShowing>, anchor: { x: number; y: number }) => {
+    const probe = camera.clone();
+    probe.position.copy(pose.position);
+    probe.lookAt(pose.target);
+    probe.updateMatrixWorld();
+    return framed.map((point) => {
+      const { x, y } = point.clone().project(probe);
+      return {
+        x: ((x + 1) / 2) * size.width - anchor.x,
+        y: ((1 - y) / 2) * size.height - anchor.y,
+      };
+    });
+  };
+
+  /**
+   * Moves the picture of the first view, and steps the pose back if it must, so that no panel is
+   * in front of the city. Without room for that, neither changes, and the words have no backing
+   * that could fade the city.
+   */
+  const clearPanels = (pose: ReturnType<typeof poseShowing>) => {
+    if (panels.length === 0) return;
+    const anchor = { x: size.width / 2 + roomShift.x, y: size.height / 2 + roomShift.y };
+    const place = placeClear(outlineSeen(pose, anchor), anchor, size, panels);
+    if (!place) return;
+    pose.position.sub(pose.target).divideScalar(place.scale).add(pose.target);
+    shiftPicture({ x: place.x - size.width / 2, y: place.y - size.height / 2 });
   };
 
   const reframe = () => {
     if (framed.length === 0) return;
-    const { position, target } = poseShowing(framed, edgesOf(camera, free), bounds.height);
-    camera.position.copy(position);
-    controls.target.copy(target);
+    const pose = poseShowing(framed, edgesOf(camera, free), bounds.height);
+    // The picture follows the window and the panels even once the camera has been moved, so that
+    // a link to a view shows it as it was seen.
+    shiftPicture(roomShift);
+    clearPanels(pose);
+    if (isTaken) return;
+    camera.position.copy(pose.position);
+    controls.target.copy(pose.target);
+    framedDistance = pose.position.distanceTo(pose.target);
+    applyDistances();
     controls.update();
     remember();
   };
 
   return {
     camera,
-    resize(width, height, room) {
+    resize(width, height, room, nextPanels) {
       const across = freeSpace(width, room.left, room.right);
       const along = freeSpace(height, room.top, room.bottom);
       free = { across: across.share, along: along.share };
       camera.aspect = width / height;
-      // Moves the picture, not the camera, which still looks at the middle of the city.
-      camera.setViewOffset(width, height, -across.shift, -along.shift, width, height);
+      [size, panels, roomShift] = [{ width, height }, nextPanels, { x: across.shift, y: along.shift }];
+      // The camera still looks at the middle of the city.
+      shiftPicture(roomShift);
       applyDistances();
       reframe();
     },
@@ -157,6 +215,7 @@ export function createCityCamera(canvas: HTMLCanvasElement, onInput: () => void)
     frame(points) {
       goal = undefined;
       framed = points;
+      isTaken = false;
       reframe();
     },
     focus(point, snap) {

@@ -7,7 +7,7 @@ import { idleView, replaceWithMessage } from './fallback';
 import { layOut } from './layOut';
 import { createPainter, type Progress } from './painter';
 import { readPalette } from './palette';
-import { readRoom } from './room';
+import { readPanels, readRoom } from './room';
 import { createStage } from './stage';
 
 export type { CameraPose } from './camera';
@@ -96,7 +96,7 @@ function drawingView(canvas: HTMLCanvasElement, renderer: WebGLRenderer): CityVi
     renderer.setPixelRatio(Math.min(devicePixelRatio, MAX_PIXEL_RATIO));
     renderer.setSize(clientWidth, clientHeight, false);
     painter.resize(canvas.width, canvas.height);
-    camera.resize(clientWidth, clientHeight, readRoom(canvas));
+    camera.resize(clientWidth, clientHeight, readRoom(canvas), readPanels(canvas));
     if (!city) return;
     painter.redraw();
     // Resizing clears the canvas, so waiting for the next frame would flash.
@@ -171,7 +171,8 @@ function drawingView(canvas: HTMLCanvasElement, renderer: WebGLRenderer): CityVi
       city.setCommit(h.commits.length - 1);
       settle(city);
       // The page may have been arranged for this city since the last resize.
-      camera.resize(canvas.clientWidth, canvas.clientHeight, readRoom(canvas));
+      const { clientWidth, clientHeight } = canvas;
+      camera.resize(clientWidth, clientHeight, readRoom(canvas), readPanels(canvas));
       camera.frame(city.outline());
     },
     setCommit(commit) {

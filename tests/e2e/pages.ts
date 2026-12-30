@@ -197,3 +197,118 @@ export async function colorsAt(
     [png, points] as const,
   );
 }
+
+/** What stands on top of the canvas, part by part, so that the gaps between them do not count. */
+const PANELS = '.tools, .heading > h1, .heading > p, .home > *, .legend, .replay-note, .timeline';
+/** The table has a lighter and a darker side, but nothing of the city is this close to it. */
+const TABLE = { color: [68, 77, 72], within: 26 };
+const STEP = 4;
+
+/**
+ * Looks at the canvas alone, and counts the points where the city shows: under the words and
+ * controls, and in the open. Points are a few pixels apart.
+ */
+export async function cityOnScreen(page: Page): Promise<{ covered: number; open: number }> {
+  const boxes = await page.evaluate(async (selector) => {
+    await document.fonts.ready;
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    const boxes = [...document.querySelectorAll<HTMLElement>(selector)]
+      .map((element) => element.getBoundingClientRect())
+      .filter(({ width, height }) => width > 0 && height > 0)
+      .map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
+    for (const element of document.querySelectorAll<HTMLElement>('main > :not(canvas)')) {
+      element.style.opacity = '0';
+    }
+    return boxes;
+  }, PANELS);
+  const png = (await page.screenshot()).toString('base64');
+  return page.evaluate(
+    async ({ png, boxes, table, step }) => {
+      for (const element of document.querySelectorAll<HTMLElement>('main > :not(canvas)')) {
+        element.style.removeProperty('opacity');
+      }
+      const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      const found = { covered: 0, open: 0 };
+      for (let y = 0; y < image.height; y += step) {
+        for (let x = 0; x < image.width; x += step) {
+          const at = 4 * (y * image.width + x);
+          if (table.color.every((value, i) => Math.abs(data[at + i]! - value) <= table.within)) continue;
+          const isUnder = boxes.some((b) => x >= b.left && x < b.right && y >= b.top && y < b.bottom);
+          found[isUnder ? 'covered' : 'open']++;
+        }
+      }
+      return found;
+    },
+    { png, boxes, table: TABLE, step: STEP },
+  );
+}
+
+/**
+ * A picture of the page once the drawing has come to rest, which its soft shadows take some
+ * frames to do.
+ */
+async function stillPicture(page: Page): Promise<Buffer> {
+  let last = await page.screenshot();
+  await expect
+    .poll(async () => {
+      const before = last;
+      last = await page.screenshot();
+      return before.equals(last);
+    })
+    .toBe(true);
+  return last;
+}
+
+/**
+ * Whether anything of the page is painted around the words and controls: counts the points just
+ * outside them that differ from the canvas alone. A backing reaches there, and text does not.
+ */
+export async function paintAroundPanels(page: Page): Promise<number> {
+  const whole = (await stillPicture(page)).toString('base64');
+  const boxes = await page.evaluate((selector) => {
+    const boxes = [...document.querySelectorAll<HTMLElement>(selector)]
+      .map((element) => element.getBoundingClientRect())
+      .filter(({ width, height }) => width > 0 && height > 0)
+      .map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
+    for (const element of document.querySelectorAll<HTMLElement>('main > :not(canvas)')) {
+      element.style.transition = 'none';
+      element.style.opacity = '0';
+    }
+    return boxes;
+  }, PANELS);
+  const bare = (await page.screenshot()).toString('base64');
+  return page.evaluate(
+    async ({ whole, bare, boxes }) => {
+      for (const element of document.querySelectorAll<HTMLElement>('main > :not(canvas)')) {
+        element.style.removeProperty('opacity');
+      }
+      const read = async (png: string) => {
+        const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+        const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+        const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        return context.getImageData(0, 0, image.width, image.height);
+      };
+      const [shown, alone] = [await read(whole), await read(bare)];
+      /** Whether a point is within so many pixels of a box. */
+      const isNear = (x: number, y: number, by: number) =>
+        boxes.some(
+          (b) => x >= b.left - by && x < b.right + by && y >= b.top - by && y < b.bottom + by,
+        );
+      let count = 0;
+      for (let y = 0; y < shown.height; y += 2) {
+        for (let x = 0; x < shown.width; x += 2) {
+          if (!isNear(x, y, 8) || isNear(x, y, 2)) continue;
+          const at = 4 * (y * shown.width + x);
+          if ([0, 1, 2].some((i) => Math.abs(shown.data[at + i]! - alone.data[at + i]!) > 1)) count++;
+        }
+      }
+      return count;
+    },
+    { whole, bare, boxes },
+  );
+}
