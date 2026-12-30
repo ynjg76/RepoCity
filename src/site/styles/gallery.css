@@ -93,6 +93,6 @@
 /* A small phone: room between the repo box and the list for the city, with the list's start in view. */
 @media (max-width: 600px) and (max-height: 760px) {
   .gallery {
-    margin-top: max(20px, calc(100vh - 430px));
+    margin-top: max(180px, calc(100vh - 430px));
   }
 }
