@@ -3,8 +3,9 @@ import { parseRepoInput } from '../url';
 import { countOf, dateOf } from '../words';
 import { create, setText } from './dom';
 
-const INCOMPLETE =
-  'Incomplete: this repo has more files than GitHub lists at once. Its owner can turn on replay, which reads them all.';
+const INCOMPLETE = 'Incomplete: this repo has more files than GitHub lists at once.';
+const TURN_ON_REPLAY = 'Its owner can turn on replay, which reads them all.';
+const BROWSE_INSTEAD = 'You can browse all of them on GitHub.';
 
 export interface Heading {
   readonly element: HTMLElement;
@@ -47,6 +48,9 @@ export function summaryOf({ history, isToday }: OpenCity, commit: number, files:
   return `${countOf(files, 'file')} on ${dateOf(history.commits[commit]!.time).text}`;
 }
 
-export function noticesOf({ isIncomplete, notices }: OpenCity): readonly string[] {
-  return isIncomplete ? [INCOMPLETE, ...notices] : notices;
+export function noticesOf(city: OpenCity): readonly string[] {
+  const { isIncomplete, replayWouldHelp, notices } = city;
+  if (!isIncomplete) return notices;
+  const advice = replayWouldHelp ? TURN_ON_REPLAY : BROWSE_INSTEAD;
+  return [`${INCOMPLETE} ${advice}`, ...notices];
 }

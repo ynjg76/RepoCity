@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { historyUrl, openCity, ownerWith, serve, test, treeUrl } from './pages';
-import { box, CITY, details, heading, REPO, search, slider, TOWN, visit } from './town';
+import { box, CITY, details, drawn, heading, REPO, search, slider, TOWN, townOf, visit } from './town';
 
 const playButton = (page: Page) => page.getByRole('button', { name: /^(Play|Pause)$/ });
 const opener = (page: Page) => page.getByRole('button', { name: 'Open another repo' });
@@ -35,6 +35,27 @@ test('goes from the label to the search when its file is gone', async ({ page })
   });
 
   await expect(details(page)).toHaveCount(0);
+  await expect(search(page)).toBeFocused();
+});
+
+test('goes from the label to the search when its building passes behind the camera', async ({ page }) => {
+  // Wide enough for the camera to stand between its near and its far edge.
+  const wide = townOf(Array.from({ length: 400 }, (_, i) => [`src/${i}.js`, [0, 100]] as const));
+  await openCity(page, CITY, ownerWith(wide));
+  await visit(page, 'src/0.js');
+  await details(page).getByRole('link').focus();
+  const zoom = async (by: number) => {
+    for (let i = 0; i < 40; i++) await page.mouse.wheel(0, by);
+    await drawn(page);
+  };
+
+  // Out, and then in on the far edge, which puts the building behind.
+  await page.mouse.move(640, 500);
+  await zoom(400);
+  await page.mouse.move(570, 170);
+  await zoom(-400);
+
+  await expect(page.locator('.details-card')).toBeHidden();
   await expect(search(page)).toBeFocused();
 });
 

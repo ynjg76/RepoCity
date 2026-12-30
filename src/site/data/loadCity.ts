@@ -12,7 +12,14 @@ type ErrorReason = 'not-found' | 'empty' | 'rate-limited' | 'network';
 
 export type LoadResult =
   | { kind: 'replay'; history: History; source: 'gallery' | 'owner' | 'file' }
-  | { kind: 'today'; history: History; incomplete: boolean; notice?: string }
+  | {
+      kind: 'today';
+      history: History;
+      incomplete: boolean;
+      /** More files than a history may hold, so no replay can show them. */
+      tooManyFiles?: true;
+      notice?: string;
+    }
   | { kind: 'error'; reason: ErrorReason; resetAt?: number };
 
 type LoadError = Extract<LoadResult, { kind: 'error' }>;
@@ -283,6 +290,7 @@ function cityFromTree(data: unknown, repo: string): LoadResult {
   return {
     kind: 'today',
     incomplete: truncated === true || sizes.size > MAX_FILES,
+    ...(sizes.size > MAX_FILES && { tooManyFiles: true }),
     history: { repo, generatedAt: time, commits: [{ hash: sha, time }], files },
   };
 }

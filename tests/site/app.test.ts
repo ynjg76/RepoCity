@@ -248,6 +248,18 @@ describe('opening', () => {
       notices: ['It is damaged.'],
     });
   });
+
+  it.each([
+    ['there is no history file', {}, true],
+    ['a history file failed to load', { notice: 'It is damaged.' }, false],
+    ['the repo is too large for one', { tooManyFiles: true as const }, false],
+  ])('knows whether replay would help when %s', async (_, extra, replayWouldHelp) => {
+    const { answer, city } = open('#/a/a');
+    const history = { ...historyOf(1, [['a.js', [0, 1]]]), repo: 'a/a' };
+    await answer('a/a', { kind: 'today', history, incomplete: true, ...extra });
+
+    expect(city().city).toMatchObject({ replayWouldHelp });
+  });
 });
 
 describe('links', () => {

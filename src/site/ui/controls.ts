@@ -55,7 +55,8 @@ export function createControls(parts: ControlsParts): Controls {
     select(file) {
       closeDetails();
       if (file === null) return;
-      details = createDetails(city, file, roofOnScreen, () => actions.select(null));
+      const close = () => actions.select(null);
+      details = createDetails(city, file, roofOnScreen, close, search.focus);
       // Right after the search, so that Tab leads from there to the link.
       tools.after(details.element);
       details.setCommit(commit);

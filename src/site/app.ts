@@ -19,6 +19,8 @@ export interface OpenCity {
   /** Whether it is only the files of today, with estimated line counts. */
   readonly isToday: boolean;
   readonly isIncomplete: boolean;
+  /** Whether turning on replay would show what is missing. */
+  readonly replayWouldHelp: boolean;
   /** Whether a link opens it for others too. A file is only on the visitor's computer. */
   readonly isShareable: boolean;
   readonly notices: readonly string[];
@@ -259,6 +261,8 @@ export function createApp({ load, readFile, view, address, createPage }: AppPart
         repo: { owner, repo },
         isToday,
         isIncomplete: isToday && result.incomplete,
+        // Not if there is a history file that failed to load, or one could not hold the repo.
+        replayWouldHelp: isToday && result.notice === undefined && !result.tooManyFiles,
         isShareable: true,
         notices: isToday && result.notice !== undefined ? [result.notice] : [],
       };
@@ -275,6 +279,7 @@ export function createApp({ load, readFile, view, address, createPage }: AppPart
         repo: parseRepoInput(history.repo),
         isToday: false,
         isIncomplete: false,
+        replayWouldHelp: false,
         isShareable: false,
         notices: [],
       };

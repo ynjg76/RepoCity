@@ -27,12 +27,16 @@ export interface Details {
   dispose(): void;
 }
 
-/** The label of one building: what its file is at the shown commit, and a line to its roof. */
+/**
+ * The label of one building: what its file is at the shown commit, and a line to its roof.
+ * `leave` moves the focus elsewhere when the label has to hide while it holds it.
+ */
 export function createDetails(
   city: OpenCity,
   file: number,
   roofOnScreen: (file: number) => Point | null,
   close: () => void,
+  leave: () => void,
 ): Details {
   const history = city.history.files[file]!;
   const { element, card, line, facts, link } = buildDetails(history.path, close);
@@ -61,7 +65,10 @@ export function createDetails(
   function place(): void {
     const roof = narrow.matches ? null : roofOnScreen(file);
     // Behind the camera there is nothing to point at. Narrow windows have a fixed place instead.
-    card.hidden = !roof && !narrow.matches;
+    const isHidden = !roof && !narrow.matches;
+    // Asked first: hiding what has the focus drops it to the body of the page.
+    if (isHidden && card.contains(document.activeElement)) leave();
+    card.hidden = isHidden;
     line.hidden = !roof;
     if (!roof) return;
     const at = placeLabel(roof, { width: card.offsetWidth, height: card.offsetHeight }, freeArea());

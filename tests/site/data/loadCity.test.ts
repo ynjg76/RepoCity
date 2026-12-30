@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { decodeHistory, encodeHistory, type History } from '../../../src/core/history';
+import { decodeHistory, encodeHistory, MAX_FILES, type History } from '../../../src/core/history';
 import { loadCity } from '../../../src/site/data/loadCity';
 
 const INDEX = '/gallery/index.json';
@@ -218,7 +218,16 @@ describe("today's city", () => {
   it('reports an incomplete tree', async () => {
     const fake = fakeFetch({ [TREE]: json({ sha: SHA, tree: [], truncated: true }) });
 
-    await expect(load(fake.fetchFn)).resolves.toMatchObject({ incomplete: true });
+    const result = await load(fake.fetchFn);
+    expect(result).toMatchObject({ incomplete: true });
+    expect(result).not.toHaveProperty('tooManyFiles');
+  });
+
+  it('reports a tree with more files than a history may hold', async () => {
+    const files = Array.from({ length: MAX_FILES + 1 }, (_, i) => blob(`${i}`, 1));
+    const fake = fakeFetch({ [TREE]: json({ sha: SHA, tree: files, truncated: false }) });
+
+    await expect(load(fake.fetchFn)).resolves.toMatchObject({ incomplete: true, tooManyFiles: true });
   });
 
   it.each<[string, Route]>([
