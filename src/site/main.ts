@@ -1,5 +1,6 @@
 import './styles.css';
 import { loadCity, type LoadResult } from './data/loadCity';
+import { createTimeline } from './ui/timeline';
 import { createCityView } from './view/scene';
 
 // A stand-in until the real page exists: it shows one repo at its last commit.
@@ -16,8 +17,11 @@ async function start(): Promise<void> {
     status.textContent = messageFor(result);
     return;
   }
-  await createCityView(canvas).show(result.history);
+  const view = createCityView(canvas);
+  await view.show(result.history);
   status.textContent = '';
+  const timeline = createTimeline(result.history, (commit) => view.setCommit(commit));
+  document.querySelector('main')!.append(timeline.element);
 }
 
 function messageFor({ reason, resetAt }: Extract<LoadResult, { kind: 'error' }>): string {

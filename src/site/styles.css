@@ -7,6 +7,8 @@
   --muted: #c3c9bb;
   --line: #75827b;
   --card: #2c3632;
+  --ink-hover: #fdf3df;
+  --ink-pressed: #dfcda9;
 
   /* The wooden model. The 3D view reads these too, so they must be plain hex colors. */
   --bg: #3d4a45;
@@ -60,4 +62,172 @@ canvas {
 
 .message:empty {
   display: none;
+}
+
+.timeline {
+  --handle: 10px;
+
+  position: fixed;
+  right: max(56px, env(safe-area-inset-right));
+  bottom: calc(48px + env(safe-area-inset-bottom));
+  left: max(56px, env(safe-area-inset-left));
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  column-gap: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline[hidden] {
+  display: none;
+}
+
+.play {
+  min-width: 5.25rem;
+  min-height: 44px;
+  border: 0;
+  background: var(--ink);
+  color: var(--bg);
+  font: 500 15px var(--font);
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    transform 100ms;
+}
+
+.play:hover {
+  background: var(--ink-hover);
+}
+
+.play:active {
+  background: var(--ink-pressed);
+  transform: translateY(1px);
+}
+
+.play:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* The line, the marks, and the slider share one cell. */
+.track {
+  display: grid;
+  position: relative;
+  min-width: 0;
+}
+
+.track::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 1px);
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--line);
+}
+
+/* Placed where the handle's middle is at that commit. */
+.tick {
+  position: absolute;
+  top: calc(50% - 7px);
+  left: calc(var(--handle) / 2 + (100% - var(--handle)) * var(--at) - 1px);
+  width: 2px;
+  height: 14px;
+  background: var(--line);
+}
+
+.commit {
+  position: relative;
+  width: 100%;
+  height: 44px;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+  /* A finger on the slider drags it and never scrolls. */
+  touch-action: none;
+}
+
+.commit:focus-visible {
+  outline: none;
+}
+
+.commit::-webkit-slider-thumb {
+  width: var(--handle);
+  height: 26px;
+  appearance: none;
+  background: var(--ink);
+  transition:
+    background-color 150ms,
+    transform 100ms;
+}
+
+.commit::-moz-range-thumb {
+  width: var(--handle);
+  height: 26px;
+  border: 0;
+  border-radius: 0;
+  background: var(--ink);
+  transition:
+    background-color 150ms,
+    transform 100ms;
+}
+
+.commit:hover::-webkit-slider-thumb {
+  background: var(--ink-hover);
+  transform: scaleY(1.15);
+}
+
+.commit:hover::-moz-range-thumb {
+  background: var(--ink-hover);
+  transform: scaleY(1.15);
+}
+
+.commit:active::-webkit-slider-thumb {
+  background: var(--ink-pressed);
+}
+
+.commit:active::-moz-range-thumb {
+  background: var(--ink-pressed);
+}
+
+.commit:focus-visible::-webkit-slider-thumb {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.commit:focus-visible::-moz-range-thumb {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* As wide as the longest date, so that nothing moves while the dates change. */
+.date {
+  width: 10rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* On a phone the date goes under the slider, which then has room to be dragged. */
+@media (max-width: 600px) {
+  .timeline {
+    right: max(16px, env(safe-area-inset-right));
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    left: max(16px, env(safe-area-inset-left));
+    grid-template-columns: auto 1fr;
+    column-gap: 16px;
+  }
+
+  .date {
+    grid-column: 2;
+    justify-self: end;
+    font-size: 0.875rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play,
+  .commit::-webkit-slider-thumb,
+  .commit::-moz-range-thumb {
+    transition: none;
+  }
 }

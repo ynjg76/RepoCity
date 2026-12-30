@@ -37,6 +37,8 @@ export interface CityView {
 }
 
 const MAX_PIXEL_RATIO = 2;
+/** The height at the bottom of the window that the opening view leaves for the timeline. */
+const TIMELINE_ROOM_PX = 96;
 /** Smaller screens, such as phones, get by with a quarter of the shadow map. */
 const LARGE_SCREEN_PX = 2000;
 
@@ -157,7 +159,8 @@ function drawingView(canvas: HTMLCanvasElement, renderer: WebGLRenderer): CityVi
       stage.scene.add(city.group);
       city.setCommit(h.commits.length - 1);
       settle(city);
-      camera.frame(city.outline());
+      // A history with one commit has no timeline.
+      camera.frame(city.outline(), h.commits.length > 1 ? TIMELINE_ROOM_PX : 0);
     },
     setCommit(commit) {
       if (city?.setCommit(commit)) settle(city);
