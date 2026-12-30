@@ -12,6 +12,8 @@ export interface Timeline {
 
 /** How far Shift with an arrow key goes. */
 const LONG_STEP = 100;
+/** The keys that a slider handles by itself. */
+const SLIDER_KEY = /^(Arrow|Page|Home|End)/;
 
 /** In UTC, so that everyone sees the same date for a commit. */
 const DATE = new Intl.DateTimeFormat('en-GB', {
@@ -47,8 +49,10 @@ export function createTimeline(h: History, onCommit: (commit: number) => void): 
     range.value = String(commit);
     // The slider keeps the number within its ends.
     shown = range.valueAsNumber;
-    const text = DATE.format(h.commits[shown]!.time * 1000);
+    const time = h.commits[shown]!.time * 1000;
+    const text = DATE.format(time);
     date.textContent = text;
+    date.dateTime = new Date(time).toISOString().slice(0, 10);
     range.setAttribute('aria-valuetext', text);
   }
 
@@ -91,13 +95,29 @@ export function createTimeline(h: History, onCommit: (commit: number) => void): 
     moveTo(commit);
   }
 
+  /**
+   * Keeps the slider from taking the current key press, which is a shortcut such as Alt+Left for
+   * Back. Preventing its default action would take the shortcut away from the browser as well.
+   */
+  function sitOut(): void {
+    range.disabled = true;
+    setTimeout(() => {
+      range.disabled = false;
+      range.focus();
+    });
+  }
+
   function onKey(event: KeyboardEvent): void {
     const { key, shiftKey, target } = event;
     const isForUs =
       target === document.body ||
       target === document.documentElement ||
       element.contains(target as Node);
-    if (!isForUs || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!isForUs) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) {
+      if (target === range && SLIDER_KEY.test(key)) sitOut();
+      return;
+    }
 
     const step = shiftKey ? LONG_STEP : 1;
     if (key === 'ArrowLeft') seek(shown - step);
@@ -122,7 +142,10 @@ export function createTimeline(h: History, onCommit: (commit: number) => void): 
     range.addEventListener('input', () => seek(range.valueAsNumber), { signal });
     document.addEventListener('keydown', onKey, { signal });
     // No frames run in the background. Forgetting `since` leaves that time out of the replay.
-    document.addEventListener('visibilitychange', () => delete replay?.since, { signal });
+    const forgetStart = () => {
+      if (replay) replay.since = undefined;
+    };
+    document.addEventListener('visibilitychange', forgetStart, { signal });
   }
 
   return {

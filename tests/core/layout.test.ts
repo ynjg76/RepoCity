@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { layoutEra, LayoutLimitError, MAX_DISTRICTS, MAX_PLOTS, type District, type Layout } from '../../src/core/layout';
+import {
+  layoutEra,
+  LayoutLimitError,
+  MAX_DISTRICTS,
+  MAX_PLOTS,
+  type District,
+  type Layout,
+} from '../../src/core/layout';
 import { historyOf, randomInts } from './histories';
 
 const MAX_FOLDERS = 64;

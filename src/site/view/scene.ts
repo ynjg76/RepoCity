@@ -37,7 +37,10 @@ export interface CityView {
 }
 
 const MAX_PIXEL_RATIO = 2;
-/** The height at the bottom of the window that the opening view leaves for the timeline. */
+/**
+ * The height at the bottom of the window that the opening view leaves for the timeline. It is the
+ * 48 px below the bar and the 44 px of its controls in styles.css, and a little air.
+ */
 const TIMELINE_ROOM_PX = 96;
 /** Smaller screens, such as phones, get by with a quarter of the shadow map. */
 const LARGE_SCREEN_PX = 2000;

@@ -319,6 +319,50 @@ test.describe('the timeline', () => {
     expect(await reported(page)).toEqual([]);
   });
 
+  test('leaves shortcuts to the browser while the handle has focus', async ({ page }) => {
+    await openTimeline(page);
+    await jump(page, 500);
+    await slider(page).focus();
+    await page.evaluate(() => {
+      window.addEventListener('keydown', (e) => (document.title += e.defaultPrevented ? '!' : '.'));
+      document.title = '';
+    });
+    for (const modifier of ['Alt', 'Control', 'Meta']) {
+      for (const key of ['ArrowLeft', 'ArrowUp', 'Home']) {
+        await page.keyboard.press(`${modifier}+${key}`);
+        await expect(slider(page)).toBeFocused();
+      }
+    }
+
+    await expect(slider(page)).toHaveValue('500');
+    expect(await reported(page)).toEqual([]);
+    expect(await page.title()).toMatch(/^\.+$/);
+    await page.keyboard.press('ArrowLeft');
+    await expect(slider(page)).toHaveValue('499');
+  });
+
+  test('lets the mouse through between its controls, but not on them', async ({ page }) => {
+    await openTimeline(page);
+    const bar = (await page.locator('.timeline').boundingBox())!;
+    const play = (await button(page).boundingBox())!;
+    const hit = (x: number) =>
+      page.evaluate(
+        ([x, y]) => document.elementFromPoint(x, y)?.closest('.timeline') !== null,
+        [x, bar.y + bar.height / 2] as const,
+      );
+
+    expect(await hit(play.x + play.width / 2)).toBe(true);
+    expect(await hit(play.x + play.width + 11)).toBe(false);
+    expect(await hit(bar.x + bar.width / 2)).toBe(true);
+  });
+
+  test('writes the date for machines too', async ({ page }) => {
+    await openTimeline(page);
+    await expect(date(page)).toHaveAttribute('datetime', '2022-09-27');
+    await jump(page, 0);
+    await expect(date(page)).toHaveAttribute('datetime', '2020-01-01');
+  });
+
   test('is absent for a history with one commit', async ({ page }) => {
     await openTimeline(page, daily(1));
 

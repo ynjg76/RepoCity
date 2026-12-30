@@ -218,8 +218,9 @@ function halfAngleTangent(camera: PerspectiveCamera): number {
 }
 
 /**
- * The pose that shows all points as large as possible from the default direction, centered in the
- * window above its lowest `room`, which is a share of its height.
+ * The pose that shows all points as large as possible from the default direction, clear of the
+ * lowest `room` of the window, which is a share of its height. They are always centered from left
+ * to right. If the height decides the distance, they are also centered in the space above `room`.
  *
  * With axes along the camera's right, up, and back, a point (r, u, b) is inside the left and right
  * edges of the view if -(distance - b) * low <= r - shift <= (distance - b) * high, where low and

@@ -76,6 +76,13 @@ canvas {
   align-items: center;
   column-gap: 22px;
   font-variant-numeric: tabular-nums;
+  /* The city can be turned and zoomed through the gaps. */
+  pointer-events: none;
+}
+
+.play,
+.commit {
+  pointer-events: auto;
 }
 
 .timeline[hidden] {
