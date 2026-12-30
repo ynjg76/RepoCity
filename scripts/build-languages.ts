@@ -1,6 +1,6 @@
 /**
  * Writes src/core/languages.json from GitHub's language data: `npm run build:languages`.
- * Every extension and file name ends up under exactly one language.
+ * Every extension and file name ends up under at most one language.
  */
 import { writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
@@ -21,7 +21,20 @@ const PREFERRED = new Map([
   ['.html', 'HTML'],
   ['.json', 'JSON'],
   ['.yml', 'YAML'],
+  ['.yaml', 'YAML'],
+  ['.php', 'PHP'],
+  ['.sol', 'Solidity'],
+  ['.v', 'Verilog'],
+  ['.cfg', 'INI'],
+  ['.es', 'JavaScript'],
+  ['.s', 'Assembly'],
 ]);
+
+/**
+ * Extensions left out, so that their files are "Other". Plain text has no color in GitHub's data,
+ * and the languages that do claim these are rarely what the file holds.
+ */
+const AMBIGUOUS = new Set(['.txt', '.inc', '.spec']);
 
 /** Fields that some languages lack. */
 interface Language {
@@ -35,6 +48,13 @@ const languages = Object.values<Language>(linguist)
   .filter((language) => language.color !== undefined)
   // Not localeCompare: the result must not depend on the machine's locale.
   .sort((a, b) => (a.name < b.name ? -1 : 1));
+
+for (const [extension, name] of PREFERRED) {
+  const language = languages.find((candidate) => candidate.name === name);
+  if (!language?.extensions?.includes(extension)) {
+    throw new Error(`PREFERRED gives ${extension} to ${name}, which linguist-languages does not`);
+  }
+}
 
 const extensionOwners = new Map(PREFERRED);
 const filenameOwners = new Map<string, string>();
@@ -51,7 +71,9 @@ const rows = languages
   .map(({ name, color, extensions = [], filenames = [] }) => ({
     name,
     color,
-    extensions: extensions.filter((extension) => extensionOwners.get(extension) === name),
+    extensions: extensions.filter(
+      (extension) => extensionOwners.get(extension) === name && !AMBIGUOUS.has(extension),
+    ),
     filenames: filenames.filter((filename) => filenameOwners.get(filename) === name),
   }))
   .filter(({ extensions, filenames }) => extensions.length + filenames.length > 0);

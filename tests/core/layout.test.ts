@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutEra, MAX_PLOTS, type District, type Layout } from '../../src/core/layout';
+import { layoutEra, MAX_DISTRICTS, MAX_PLOTS, type District, type Layout } from '../../src/core/layout';
 import { historyOf, randomInts } from './histories';
 
 const MAX_FOLDERS = 64;
@@ -157,6 +157,14 @@ describe('layoutEra', () => {
     const paths = Array.from({ length: MAX_PLOTS + 1 }, (_, i) => `d${i % 100}/f${i}`);
     expect(MAX_PLOTS).toBe(30_000);
     expect(layoutOf(paths.slice(1)).plots).toHaveLength(30_000);
+    expect(() => layoutOf(paths)).toThrow(RangeError);
+  });
+
+  it('accepts MAX_DISTRICTS districts and throws RangeError above', () => {
+    // Each path adds 60 folders; the root is a district too.
+    const paths = Array.from({ length: 1000 }, (_, i) => `${`d${i}/`.repeat(60)}f`);
+    expect(MAX_DISTRICTS).toBe(60_000);
+    expect(layoutOf([...paths.slice(1), `${'d/'.repeat(59)}f`]).districts).toHaveLength(60_000);
     expect(() => layoutOf(paths)).toThrow(RangeError);
   });
 

@@ -67,7 +67,7 @@ Giving every file a permanent plot does not work. Most files ever created are go
 
 So history is split into eras. Within an era, no building moves. A new era starts when the plots reserved exceed 1.5 times the files alive (and by more than 40, so tiny young repos do not trigger it). At a boundary, surviving buildings glide to their new plots.
 
-Measured with that rule: express has 9 eras, flask 3, and react 11, with about 70% of land occupied at the latest commit. Empty plots are drawn as parks **(call)**.
+Measured with that rule: express has 8 eras, flask 3, and react 11, with about 70% of land occupied at the latest commit. Empty plots are drawn as parks **(call)**.
 
 Express and react each have an era under 100 commits. The builder may merge very short eras into a neighbor.
 

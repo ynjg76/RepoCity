@@ -28,6 +28,9 @@ describe('languageOf', () => {
     ['a.html', 'HTML'],
     ['a.json', 'JSON'],
     ['a.yml', 'YAML'],
+    ['a.yaml', 'YAML'],
+    ['a.php', 'PHP'],
+    ['a.sol', 'Solidity'],
     ['Dockerfile', 'Dockerfile'],
   ])('%s is %s', (path, name) => {
     expect(languageOf(path)).toMatchObject({ name, color: expect.stringMatching(/^#[0-9a-f]{6}$/i) });
@@ -43,7 +46,6 @@ describe('languageOf', () => {
   });
 
   it('prefers the exact file name to the extension', () => {
-    expect(languageOf('a.txt').name).not.toBe('CMake');
     expect(languageOf('CMakeLists.txt').name).toBe('CMake');
   });
 
@@ -56,6 +58,10 @@ describe('languageOf', () => {
     expect(languageOf('A.TS').name).toBe('TypeScript');
     expect(languageOf('a.b').name).toBe('B');
     expect(languageOf('x.BLADE.php').name).toBe('Blade');
+  });
+
+  it.each(['a.txt', 'a.inc', 'a.spec'])('%s is Other, since too many languages use it', (path) => {
+    expect(languageOf(path).name).toBe('Other');
   });
 
   it.each(['a.zzz', 'a', '', 'a.', 'a/', 'a.constructor', '__proto__', 'constructor', 'a.__proto__'])(

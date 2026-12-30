@@ -2,6 +2,8 @@ import type { History } from './history';
 import type { Era } from './eras';
 
 export const MAX_PLOTS = 30_000;
+/** Real repos stay far below this. It stops a hostile file from using up the memory. */
+export const MAX_DISTRICTS = 60_000;
 
 /** A file's place in the city: a 1x1 square with its center at x, z. */
 export interface Plot {
@@ -82,7 +84,7 @@ interface Gap {
   readonly z: number;
 }
 
-/** Gives every file of the era a plot. Throws RangeError above `MAX_PLOTS`. */
+/** Gives every file of the era a plot. Throws RangeError above `MAX_PLOTS` or `MAX_DISTRICTS`. */
 export function layoutEra(h: History, era: Era): Layout {
   if (era.files.length > MAX_PLOTS) {
     throw new RangeError(`A city holds at most ${MAX_PLOTS} files, not ${era.files.length}`);
@@ -94,28 +96,31 @@ export function layoutEra(h: History, era: Era): Layout {
 }
 
 function buildTree(h: History, era: Era): Folder {
-  const root: Folder = { path: '', depth: 0, files: [], children: new Map() };
+  const root = newFolder('', 0);
+  let districts = 1;
   for (const file of era.files) {
     let folder = root;
     // The limit cuts the path after the 64th folder, so no deeper one is ever created.
     const names = h.files[file]!.path.split('/', MAX_FOLDER_DEPTH + 1).slice(0, -1);
-    for (const name of names) folder = childOf(folder, name);
+    for (const name of names) {
+      let child = folder.children.get(name);
+      if (child === undefined) {
+        // Checked before each new folder, so that memory stays bounded.
+        if (++districts > MAX_DISTRICTS) {
+          throw new RangeError(`A city holds at most ${MAX_DISTRICTS} folders`);
+        }
+        child = newFolder(folder.depth === 0 ? name : `${folder.path}/${name}`, folder.depth + 1);
+        folder.children.set(name, child);
+      }
+      folder = child;
+    }
     folder.files.push(file);
   }
   return root;
 }
 
-function childOf(parent: Folder, name: string): Folder {
-  const existing = parent.children.get(name);
-  if (existing !== undefined) return existing;
-  const child: Folder = {
-    path: parent.depth === 0 ? name : `${parent.path}/${name}`,
-    depth: parent.depth + 1,
-    files: [],
-    children: new Map(),
-  };
-  parent.children.set(name, child);
-  return child;
+function newFolder(path: string, depth: number): Folder {
+  return { path, depth, files: [], children: new Map() };
 }
 
 /**
