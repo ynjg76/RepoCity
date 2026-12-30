@@ -75,9 +75,9 @@ Express and react each have an era under 100 commits. The builder may merge very
 
 The link holds the repo, commit, and camera position, after a `#` because GitHub Pages has no server-side routing. Opening it restores the same view.
 
-### Look (call)
+### Look
 
-An architect's scale model: pale ground, matte blocks, long soft shadows, and language colors as the only strong color. It avoids the neon night skyline other git city projects use. Mockups come before the 3D styling is built.
+Basswood, picked from three mockups: an architect's wooden scale model on a dark green table, with matte blocks and long soft shadows. Walls stay plain wood, and language colors appear on the roofs only. It avoids the neon night skyline other git city projects use.
 
 ## How it works
 
