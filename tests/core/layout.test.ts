@@ -73,6 +73,9 @@ function checkRules(paths: readonly string[], layout: Layout): void {
     const folder = keyOf(foldersOf(paths[file]!));
     const plot = { path: '', depth: 0, x: x - 0.5, z: z - 0.5, w: 1, d: 1 };
     if (!inside(plot, districts.get(folder)!)) expect.fail(`${paths[file]} leaves ${folder}`);
+    if (siblings.get(folder)?.some((child) => overlap(plot, child))) {
+      expect.fail(`${paths[file]} is in a child district of ${folder}`);
+    }
     expect(Number.isInteger(x * 2) && Number.isInteger(z * 2)).toBe(true);
     for (const cellX of [x * 2 - 1, x * 2]) {
       for (const cellZ of [z * 2 - 1, z * 2]) {
@@ -135,6 +138,49 @@ describe('layoutEra', () => {
   it('gives an equal result for the same input', () => {
     const paths = randomPaths(7, 500);
     expect(layoutOf(paths)).toEqual(layoutOf(paths));
+  });
+
+  it('gives the same districts when the files come in reverse order', () => {
+    // Twelve folders of one size, so only their paths can order them.
+    const equal = Array.from({ length: 12 }, (_, i) => `d${i}/f`);
+    for (const paths of [equal, randomPaths(11, 300)]) {
+      const history = historyOf(1, paths.map((path) => [path, [0, 1]] as const));
+      const files = paths.map((_, i) => i);
+      const districtsOf = (order: number[]) =>
+        layoutEra(history, { start: 0, end: 1, files: order }).districts;
+
+      expect(districtsOf([...files].reverse())).toEqual(districtsOf(files));
+    }
+  });
+
+  it('places blocks largest first', () => {
+    // Alphabetical order is the reverse of size order.
+    const sizes = { a: 1, b: 4, c: 9 };
+    const paths = Object.entries(sizes).flatMap(([folder, count]) =>
+      Array.from({ length: count }, (_, i) => `${folder}/${i}`),
+    );
+
+    const [, ...districts] = layoutOf(paths).districts;
+
+    expect(districts.map(({ path }) => path)).toEqual(['c', 'b', 'a']);
+    expect(districts[0]).toMatchObject({ x: 0, z: 0 });
+  });
+
+  it('closes a gap that is too narrow by moving it back to the nearer neighbor', () => {
+    const paths = Object.entries({ a: 6, b: 6, c: 3, d: 1 }).flatMap(([folder, count]) =>
+      Array.from({ length: count }, (_, i) => `${folder}/${i}`),
+    );
+
+    const [, ...districts] = layoutOf(paths).districts;
+
+    // Left of d is a 1-wide gap between c, ending at z = 6, and b, ending at z = 4.
+    // Moving it back to z = 4 joins it to the gap behind b, so d starts at x = 3, not 4.
+    expect(districts.map(({ path, x, z, w, d }) => [path, x, z, w, d])).toEqual([
+      ['a', 0, 0, 4, 3],
+      ['b', 4, 0, 3, 4],
+      ['c', 0, 3, 3, 3],
+      ['d', 3, 4, 2, 2],
+    ]);
   });
 
   it('lays out only the files of the era', () => {

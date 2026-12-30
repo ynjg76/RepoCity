@@ -5,6 +5,8 @@ import { readHistory } from './readHistory';
 /** The tree API gives bytes, not lines. */
 const BYTES_PER_LINE = 35;
 const GALLERY_FILE_PATTERN = /^[\w.-]+\.json\.gz$/;
+/** Enough for any error message GitHub sends. */
+const MAX_ERROR_BYTES = 64 * 1024;
 
 type ErrorReason = 'not-found' | 'empty' | 'rate-limited' | 'network';
 
@@ -47,9 +49,22 @@ export async function loadCity(
   fetchFn: typeof fetch = fetch,
 ): Promise<LoadResult> {
   signal.throwIfAborted();
+  if (!isName(owner) || !isName(repo)) return { kind: 'error', reason: 'not-found' };
   const result = await findCity({ owner, repo, signal, fetchFn });
   signal.throwIfAborted();
   return result;
+}
+
+/** Whether an owner or repo name can stand as one segment of a URL path. */
+function isName(name: string): boolean {
+  if (name === '' || name === '.' || name === '..' || name.includes('/')) return false;
+  try {
+    encodeURIComponent(name);
+    return true;
+  } catch {
+    // A lone surrogate.
+    return false;
+  }
 }
 
 async function findCity(request: Request): Promise<LoadResult> {
@@ -178,10 +193,7 @@ async function todaysCity(request: Request): Promise<LoadResult> {
     const response = await send(request, url, {
       headers: { Accept: 'application/vnd.github+json' },
     });
-    if (!response.ok) {
-      discard(response);
-      return apiError(response);
-    }
+    if (!response.ok) return await apiError(response);
     return cityFromTree(await response.json(), fullName(request));
   } catch {
     request.signal.throwIfAborted();
@@ -189,27 +201,66 @@ async function todaysCity(request: Request): Promise<LoadResult> {
   }
 }
 
-function apiError({ status, headers }: Response): LoadError {
-  if (status === 404) return { kind: 'error', reason: 'not-found' };
-  if (status === 409) return { kind: 'error', reason: 'empty' };
-  if (status !== 403 && status !== 429) return { kind: 'error', reason: 'network' };
+async function apiError(response: Response): Promise<LoadError> {
+  const { status, headers } = response;
+  // GitHub also answers 403 for repos the visitor may not see. Then only the body can tell.
+  const limited =
+    status === 429 ||
+    (status === 403 &&
+      (headers.get('x-ratelimit-remaining') === '0' ||
+        headers.has('retry-after') ||
+        (await mentionsRateLimit(response))));
+  discard(response);
 
-  const retryAfter = seconds(headers, 'retry-after');
-  const exhausted = headers.get('x-ratelimit-remaining') === '0';
-  // GitHub also answers 403 for repos the visitor may not see.
-  if (status === 403 && !exhausted && retryAfter === undefined) {
-    return { kind: 'error', reason: 'not-found' };
+  if (limited) {
+    const resetAt = resetTime(headers);
+    return { kind: 'error', reason: 'rate-limited', ...(resetAt !== undefined && { resetAt }) };
   }
-  const resetAt =
-    !exhausted && retryAfter !== undefined
-      ? Math.floor(Date.now() / 1000) + retryAfter
-      : seconds(headers, 'x-ratelimit-reset');
-  return { kind: 'error', reason: 'rate-limited', ...(resetAt !== undefined && { resetAt }) };
+  if (status === 404 || status === 403) return { kind: 'error', reason: 'not-found' };
+  if (status === 409) return { kind: 'error', reason: 'empty' };
+  return { kind: 'error', reason: 'network' };
+}
+
+/** Whether the start of an error body is JSON whose message names a rate limit. */
+async function mentionsRateLimit(response: Response): Promise<boolean> {
+  const reader = response.body?.getReader();
+  if (!reader) return false;
+  try {
+    const decoder = new TextDecoder();
+    let text = '';
+    for (let left = MAX_ERROR_BYTES; left > 0; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value.subarray(0, left), { stream: true });
+      left -= value.length;
+    }
+    const data: unknown = JSON.parse(text);
+    const message = isObject(data) ? data['message'] : undefined;
+    return typeof message === 'string' && /rate limit/i.test(message);
+  } catch {
+    // Unreadable, so nothing says this is a limit. An abort is rethrown by the caller.
+    return false;
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+}
+
+/** When to try again, in Unix seconds, if the headers say. */
+function resetTime(headers: Headers): number | undefined {
+  const reset = seconds(headers, 'x-ratelimit-reset');
+  const retryAfter = seconds(headers, 'retry-after');
+  const retryAt =
+    retryAfter === undefined ? undefined : Math.floor(Date.now() / 1000) + retryAfter;
+  // A used-up limit lifts at its reset. Any other limit says how long to wait.
+  const exhausted = headers.get('x-ratelimit-remaining') === '0';
+  return exhausted ? (reset ?? retryAt) : (retryAt ?? reset);
 }
 
 function seconds(headers: Headers, name: string): number | undefined {
   const value = headers.get(name);
-  return value !== null && /^\d+$/.test(value) ? Number(value) : undefined;
+  if (value === null || !/^\d+$/.test(value)) return undefined;
+  const count = Number(value);
+  return Number.isSafeInteger(count) ? count : undefined;
 }
 
 /** A one-commit history of the files in a tree response. */

@@ -31,6 +31,10 @@ describe('languageOf', () => {
     ['a.yaml', 'YAML'],
     ['a.php', 'PHP'],
     ['a.sol', 'Solidity'],
+    ['a.gd', 'GDScript'],
+    ['a.f', 'Fortran'],
+    ['a.pp', 'Puppet'],
+    ['go.mod', 'Go Module'],
     ['Dockerfile', 'Dockerfile'],
   ])('%s is %s', (path, name) => {
     expect(languageOf(path)).toMatchObject({ name, color: expect.stringMatching(/^#[0-9a-f]{6}$/i) });
@@ -60,7 +64,7 @@ describe('languageOf', () => {
     expect(languageOf('x.BLADE.php').name).toBe('Blade');
   });
 
-  it.each(['a.txt', 'a.inc', 'a.spec'])('%s is Other, since too many languages use it', (path) => {
+  it.each(['a.txt', 'a.inc', 'a.spec', 'a.mod'])('%s is Other, since too many languages use it', (path) => {
     expect(languageOf(path).name).toBe('Other');
   });
 

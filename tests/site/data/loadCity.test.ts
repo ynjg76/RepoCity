@@ -91,13 +91,26 @@ describe('loadCity source order', () => {
   it('encodes owner and repo', async () => {
     const fake = fakeFetch({});
 
-    await loadCity('a b', 'c?d#e/f', new AbortController().signal, fake.fetchFn);
+    await loadCity('a b', 'c?d#e', new AbortController().signal, fake.fetchFn);
 
     expect(fake.urls().slice(1)).toEqual([
-      'https://raw.githubusercontent.com/a%20b/c%3Fd%23e%2Ff/repo-city/history.json.gz',
-      'https://api.github.com/repos/a%20b/c%3Fd%23e%2Ff/git/trees/HEAD?recursive=1',
+      'https://raw.githubusercontent.com/a%20b/c%3Fd%23e/repo-city/history.json.gz',
+      'https://api.github.com/repos/a%20b/c%3Fd%23e/git/trees/HEAD?recursive=1',
     ]);
   });
+
+  it.each(['', '.', '..', 'a/b', '\ud800'])(
+    'reports not-found without a request for the name %j',
+    async (name) => {
+      const fake = fakeFetch({ [TREE]: tree });
+      const signal = new AbortController().signal;
+      const notFound = { kind: 'error', reason: 'not-found' };
+
+      await expect(loadCity(name, 'r', signal, fake.fetchFn)).resolves.toEqual(notFound);
+      await expect(loadCity('o', name, signal, fake.fetchFn)).resolves.toEqual(notFound);
+      expect(fake.urls()).toEqual([]);
+    },
+  );
 });
 
 describe('gallery index', () => {
@@ -297,6 +310,72 @@ describe('maps errors', () => {
     await expect(error(status(429))).resolves.toEqual({ kind: 'error', reason: 'rate-limited' });
   });
 
+  it.each<[string, Record<string, string>, number | undefined]>([
+    ['retry-after when the reset is missing', { 'retry-after': '60' }, 1060],
+    ['retry-after when the reset is invalid', { 'x-ratelimit-reset': 'soon', 'retry-after': '60' }, 1060],
+    ['the reset when retry-after is invalid', { 'x-ratelimit-reset': '1700', 'retry-after': '-1' }, 1700],
+    ['no time when a number is unsafe', { 'x-ratelimit-reset': '9'.repeat(20) }, undefined],
+    ['no time when a number overflows', { 'retry-after': '9'.repeat(400) }, undefined],
+  ])('with the limit used up, takes %s', async (_name, headers, resetAt) => {
+    vi.useFakeTimers({ now: 1_000_000, toFake: ['Date'] });
+    const exhausted = { 'x-ratelimit-remaining': '0', ...headers };
+
+    await expect(error(status(403, exhausted))).resolves.toStrictEqual({
+      kind: 'error',
+      reason: 'rate-limited',
+      ...(resetAt !== undefined && { resetAt }),
+    });
+  });
+
+  it.each(['API rate limit exceeded', 'You have exceeded a secondary RATE LIMIT.'])(
+    'reads a rate limit from the message %j',
+    async (message) => {
+      await expect(error(json({ message }, { status: 403 }))).resolves.toEqual({
+        kind: 'error',
+        reason: 'rate-limited',
+      });
+    },
+  );
+
+  it.each<[string, Route]>([
+    ['another message', json({ message: 'Resource not accessible' }, { status: 403 })],
+    ['a message that is not text', json({ message: ['rate limit'] }, { status: 403 })],
+    ['not an object', json('rate limit', { status: 403 })],
+    ['empty', () => new Response(null, { status: 403 })],
+    [
+      'broken',
+      () =>
+        new Response(new ReadableStream({ pull: (c) => c.error(new Error('cut off')) }), {
+          status: 403,
+        }),
+    ],
+  ])('treats a 403 whose body is %s as not-found', async (_name, route) => {
+    await expect(error(route)).resolves.toEqual({ kind: 'error', reason: 'not-found' });
+  });
+
+  it('reads at most 64 KB of a 403 body and cancels the rest', async () => {
+    let pulled = 0;
+    let cancelled = false;
+    const endless = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulled += 1024;
+          controller.enqueue(new Uint8Array(1024).fill(32));
+        },
+        cancel() {
+          cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+
+    const result = await error(() => new Response(endless, { status: 403 }));
+
+    expect(result).toEqual({ kind: 'error', reason: 'not-found' });
+    expect(pulled).toBe(64 * 1024);
+    expect(cancelled).toBe(true);
+  });
+
   it('maps a rejected fetch to network', async () => {
     await expect(error(offline)).resolves.toEqual({ kind: 'error', reason: 'network' });
   });
@@ -318,6 +397,33 @@ describe('abort and unread bodies', () => {
     await expect(load(fake.fetchFn, controller.signal)).rejects.toMatchObject({
       name: 'AbortError',
     });
+    expect(fake.urls()).toEqual(expected);
+  });
+
+  it.each<[string, string, number, string[]]>([
+    ['the owner file', OWNER_FILE, 200, [INDEX, OWNER_FILE]],
+    ['the tree', TREE, 200, [INDEX, OWNER_FILE, TREE]],
+    ['a 403', TREE, 403, [INDEX, OWNER_FILE, TREE]],
+  ])('rethrows an abort while the body of %s is read', async (_name, at, code, expected) => {
+    const controller = new AbortController();
+    let pulls = 0;
+    // The first pull delivers the start of the body; the abort arrives before the rest.
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(stream) {
+          if (++pulls === 1) return stream.enqueue(new TextEncoder().encode('{"'));
+          controller.abort();
+          stream.error(controller.signal.reason);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const fake = fakeFetch({ [at]: () => new Response(body, { status: code }) });
+
+    await expect(load(fake.fetchFn, controller.signal)).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(pulls).toBe(2);
     expect(fake.urls()).toEqual(expected);
   });
 
@@ -349,10 +455,10 @@ describe('abort and unread bodies', () => {
         new Response(new ReadableStream({ cancel: () => void cancelled.push(code) }), {
           status: code,
         });
-    const fake = fakeFetch({ [INDEX]: unread(503), [OWNER_FILE]: unread(500), [TREE]: unread(403) });
+    const fake = fakeFetch({ [INDEX]: unread(503), [OWNER_FILE]: unread(500), [TREE]: unread(409) });
 
     await load(fake.fetchFn);
 
-    expect(cancelled).toEqual([503, 500, 403]);
+    expect(cancelled).toEqual([503, 500, 409]);
   });
 });

@@ -14,16 +14,12 @@ const history: History = {
 const json = new TextEncoder().encode(encodeHistory(history));
 const gzipped = new Uint8Array(gzipSync(json));
 
-/**
- * A stream that hands out `bytes` in pieces and records how much was taken. `delayMs` spaces the
- * pieces out like a download: Node's DecompressionStream otherwise takes all its input at once.
- */
-function source(bytes: Uint8Array, chunkSize = bytes.length || 1, delayMs?: number) {
+/** A stream that hands out `bytes` in pieces and records how much was taken. */
+function source(bytes: Uint8Array, chunkSize = bytes.length || 1) {
   const state = { read: 0, cancelled: false };
   const stream = new ReadableStream<Uint8Array>(
     {
-      async pull(controller) {
-        if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
+      pull(controller) {
         if (state.read >= bytes.length) return controller.close();
         const chunk = bytes.slice(state.read, state.read + chunkSize);
         state.read += chunk.length;
@@ -53,15 +49,29 @@ describe('readHistory', () => {
   });
 
   it('stops a file that expands enormously without reading the rest', async () => {
-    // About 200 KB that unzips to 200 MB, twice the default limit.
-    const bomb = new Uint8Array(gzipSync(new Uint8Array(200 * MB)));
-    const { stream, state } = source(bomb, 1024, 5);
+    // Unzips to 150 MB, past the default limit of 100 MB.
+    const bomb = new Uint8Array(gzipSync(new Uint8Array(150 * MB)));
+    // The source hands over 80% and then stalls for good, so only an early stop can finish.
+    const given = bomb.slice(0, Math.floor(bomb.length * 0.8));
+    const state = { sent: false, cancelled: false };
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (state.sent) return new Promise<never>(() => {});
+          state.sent = true;
+          controller.enqueue(given);
+        },
+        cancel() {
+          state.cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
 
     await expect(readHistory(stream)).rejects.toMatchObject({ code: 'too-large' });
 
     expect(state.cancelled).toBe(true);
-    expect(state.read).toBeLessThan(bomb.length * 0.8);
-  }, 30_000);
+  });
 
   it('stops plain input past the limit and cancels it', async () => {
     const { stream, state } = source(new Uint8Array(10_000), 100);
@@ -85,6 +95,7 @@ describe('readHistory', () => {
   it.each([
     ['broken gzip data', new Uint8Array([0x1f, 0x8b, 1, 2, 3, 4, 5])],
     ['truncated gzip data', gzipped.slice(0, gzipped.length - 6)],
+    ['trailing garbage after gzip data', new Uint8Array([...gzipped, 1, 2, 3, 4])],
     ['text that is not UTF-8', new Uint8Array([0x22, 0xff, 0x22])],
     ['an empty body', new Uint8Array()],
   ])('reports %s as malformed', async (_name, bytes) => {

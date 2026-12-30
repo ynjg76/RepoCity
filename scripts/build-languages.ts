@@ -28,13 +28,16 @@ const PREFERRED = new Map([
   ['.cfg', 'INI'],
   ['.es', 'JavaScript'],
   ['.s', 'Assembly'],
+  ['.gd', 'GDScript'],
+  ['.f', 'Fortran'],
+  ['.pp', 'Puppet'],
 ]);
 
 /**
  * Extensions left out, so that their files are "Other". Plain text has no color in GitHub's data,
  * and the languages that do claim these are rarely what the file holds.
  */
-const AMBIGUOUS = new Set(['.txt', '.inc', '.spec']);
+const AMBIGUOUS = new Set(['.txt', '.inc', '.spec', '.mod']);
 
 /** Fields that some languages lack. */
 interface Language {
