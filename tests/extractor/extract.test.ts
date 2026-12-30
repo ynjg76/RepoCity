@@ -1,59 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BINARY, DELETED, decodeHistory, encodeHistory, type History } from '../../src/core/history';
 import { ExtractError, extractHistory } from '../../src/extractor/extract';
+import { commit, git, gitIn, init, lines, repo, root, useTempRepo, write } from './gitRepo';
 
-let root: string;
-let repo: string;
-
-beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), 'repo-city-'));
-  repo = join(root, 'repo');
-  // Stubbed on the process so the extractor's git is isolated too.
-  vi.stubEnv('GIT_DIR', undefined);
-  vi.stubEnv('GIT_WORK_TREE', undefined);
-  vi.stubEnv('GIT_INDEX_FILE', undefined);
-  vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
-  vi.stubEnv('GIT_CONFIG_SYSTEM', '/dev/null');
-  for (const who of ['AUTHOR', 'COMMITTER']) {
-    vi.stubEnv(`GIT_${who}_NAME`, 'Test');
-    vi.stubEnv(`GIT_${who}_EMAIL`, 'test@example.test');
-    vi.stubEnv(`GIT_${who}_DATE`, '1700000000 +0000');
-  }
-  init(repo);
-});
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-  rmSync(root, { recursive: true, force: true });
-});
-
-function gitIn(dir: string, ...args: string[]): string {
-  return execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
-}
-
-const git = (...args: string[]) => gitIn(repo, ...args);
-
-function init(dir: string): void {
-  mkdirSync(dir, { recursive: true });
-  gitIn(dir, 'init', '-q', '-b', 'main');
-  gitIn(dir, 'config', 'commit.gpgsign', 'false');
-}
-
-function write(path: string, content: string | Uint8Array): void {
-  mkdirSync(dirname(join(repo, path)), { recursive: true });
-  writeFileSync(join(repo, path), content);
-}
-
-function commit(message = 'change'): void {
-  git('add', '-A');
-  git('commit', '-q', '--allow-empty', '-m', message);
-}
-
-const lines = (count: number) => 'line\n'.repeat(count);
+useTempRepo();
 
 async function extract(dir = repo): Promise<History> {
   const history = await extractHistory(dir, 'owner/name');

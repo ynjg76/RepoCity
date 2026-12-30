@@ -168,7 +168,7 @@ async function countLines(repoDir: string, blob: string, name: string): Promise<
   return last === NEWLINE ? count : count + 1;
 }
 
-class GitExit extends ExtractError {
+export class GitExit extends ExtractError {
   constructor(
     readonly status: number | null,
     message: string,
@@ -177,11 +177,16 @@ class GitExit extends ExtractError {
   }
 }
 
-/** Runs git directly, never through a shell. */
-function startGit(repoDir: string, args: readonly string[]): Git {
-  const env = Object.fromEntries(
+/** The environment, without what would override the repository git is told to use. */
+export function gitEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !REPO_VARIABLES.includes(name)),
   );
+}
+
+/** Runs git directly, never through a shell. */
+function startGit(repoDir: string, args: readonly string[]): Git {
+  const env = gitEnv();
   const child = spawn('git', ['-C', repoDir, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', (text: string) => {
@@ -203,7 +208,7 @@ function startGit(repoDir: string, args: readonly string[]): Git {
   return { child, done };
 }
 
-async function gitText(repoDir: string, args: readonly string[]): Promise<string> {
+export async function gitText(repoDir: string, args: readonly string[]): Promise<string> {
   const git = startGit(repoDir, args);
   let text = '';
   git.child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
