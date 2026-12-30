@@ -22,6 +22,14 @@ const ABSENT_MODE = '000000';
 /** How much of git's error output is kept. */
 const MAX_STDERR = 4000;
 const NEWLINE = 0x0a;
+/** Inherited variables that would point git at another repository's data. */
+const REPO_VARIABLES = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY',
+];
 
 /** Settings that would otherwise change what `git log` reports. */
 const CONFIG = [
@@ -41,6 +49,10 @@ const LOG = [
   '--no-renames',
   '--no-ext-diff',
   '--no-textconv',
+  // A branch or tag can be named like an abbreviated object name.
+  '--no-abbrev',
+  // Overrides i18n.logOutputEncoding, which could turn the output into UTF-16.
+  '--encoding=UTF-8',
   // These two override diff.relative and diff.orderFile.
   '--no-relative',
   '-O/dev/null',
@@ -167,7 +179,10 @@ class GitExit extends ExtractError {
 
 /** Runs git directly, never through a shell. */
 function startGit(repoDir: string, args: readonly string[]): Git {
-  const child = spawn('git', ['-C', repoDir, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !REPO_VARIABLES.includes(name)),
+  );
+  const child = spawn('git', ['-C', repoDir, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', (text: string) => {
     stderr = (stderr + text).slice(-MAX_STDERR);

@@ -5,7 +5,7 @@ export interface LogFile {
   /** Git file modes; `000000` means the file is absent on that side. */
   readonly oldMode: string;
   readonly newMode: string;
-  /** Object name of the new content, possibly abbreviated. */
+  /** Full object name of the new content. */
   readonly blob: string;
   readonly status: string;
   /** `null` when git reports the file as binary. */
@@ -31,7 +31,8 @@ interface Pending {
   readonly counts: Map<string, LineCounts>;
 }
 
-const HEADER = /^@([0-9a-f]{40}|[0-9a-f]{64}) (\d+)$/;
+/** The date is empty or out of range when the commit's own date is malformed. */
+const HEADER = /^@([0-9a-f]{40}|[0-9a-f]{64}) (-?\d*)$/;
 /** The first raw entry of a commit follows a newline. */
 const RAW = /^\n?:(\d{6}) (\d{6}) [0-9a-f]+ ([0-9a-f]+) ([A-Z])$/;
 const NUMSTAT = /^(\d+|-)\t(\d+|-)\t/;
@@ -46,6 +47,7 @@ export async function* parseLog(
   let commit: Pending | undefined;
   /** A raw entry waiting for its path, which is the next field. */
   let meta: Omit<RawEntry, 'path'> | undefined;
+  let time = 0;
 
   for await (const field of splitOnNul(chunks)) {
     if (meta) {
@@ -57,7 +59,8 @@ export async function* parseLog(
     const header = HEADER.exec(text);
     if (header) {
       if (commit) yield finish(commit);
-      commit = { hash: header[1]!, time: Number(header[2]), raw: [], counts: new Map() };
+      time = toTime(header[2]!, time);
+      commit = { hash: header[1]!, time, raw: [], counts: new Map() };
       continue;
     }
     if (!commit) unexpected(text);
@@ -106,6 +109,12 @@ function decodePath(bytes: Buffer): string {
   return Array.from(bytes, (byte) =>
     byte < 0x80 ? String.fromCharCode(byte) : `\\x${byte.toString(16)}`,
   ).join('');
+}
+
+/** A missing or unusable date takes the previous commit's time. */
+function toTime(text: string, previous: number): number {
+  const time = Number(text);
+  return text !== '' && Number.isSafeInteger(time) && time >= 0 ? time : previous;
 }
 
 function toCount(text: string): number | null {

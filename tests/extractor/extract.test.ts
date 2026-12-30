@@ -281,6 +281,84 @@ describe('extractHistory', () => {
     expect((await extract()).files).toEqual(expected.files);
   });
 
+  it.each(['commit', 'blob'])(
+    'recounts from the blob when a tag on a %s is named like its short id',
+    async (target) => {
+      write('a.bin', new Uint8Array([1, 0, 2]));
+      write('other.txt', lines(1));
+      commit();
+      write('a.bin', lines(2));
+      commit();
+      write('a.bin', lines(3));
+      commit();
+      const short = git('rev-parse', '--short', 'HEAD:a.bin');
+      git('tag', short, target === 'commit' ? 'HEAD' : 'HEAD:other.txt');
+      expect(await changesOf('a.bin')).toEqual([[0, BINARY], [1, BINARY], [2, 3]]);
+    },
+  );
+
+  it.each([
+    ['GIT_DIR', '.git'],
+    ['GIT_COMMON_DIR', '.git'],
+    ['GIT_OBJECT_DIRECTORY', '.git/objects'],
+    ['GIT_WORK_TREE', '.'],
+    ['GIT_INDEX_FILE', '.git/index'],
+  ])('ignores an inherited %s that points elsewhere', async (name, path) => {
+    const other = join(root, 'other');
+    init(other);
+    writeFileSync(join(other, '.gitattributes'), '* binary\n');
+    gitIn(other, 'add', '-A');
+    gitIn(other, 'commit', '-qm', 'other');
+    write('a.txt', lines(2));
+    commit();
+    // The same attributes object, so that the other repo's index can be read here.
+    git('hash-object', '-w', join(other, '.gitattributes'));
+    vi.stubEnv(name, join(other, path));
+    const history = await extract();
+    expect(history.files).toEqual([{ path: 'a.txt', changes: [[0, 2]] }]);
+    expect(process.env[name]).toBe(join(other, path));
+  });
+
+  /** Adds a commit with a committer date that `git commit` would refuse to write. */
+  function commitDated(date: string): void {
+    const parent = execFileSync('git', ['-C', repo, 'for-each-ref', '--format=%(objectname)', 'refs/heads/main'])
+      .toString()
+      .trim();
+    const object = [
+      `tree ${git('write-tree')}`,
+      ...(parent ? [`parent ${parent}`] : []),
+      'author Test <test@example.test> 1700000000 +0000',
+      `committer Test <test@example.test> ${date} +0000`,
+      '',
+      'odd date',
+      '',
+    ].join('\n');
+    const hash = execFileSync('git', ['-C', repo, 'hash-object', '-t', 'commit', '-w', '--literally', '--stdin'], {
+      input: object,
+    });
+    git('update-ref', 'refs/heads/main', hash.toString().trim());
+  }
+
+  it.each([
+    ['negative', '-100'],
+    ['oversized', '99999999999999999999'],
+  ])('replaces a %s commit date with the previous time, or 0', async (_name, date) => {
+    commitDated(date);
+    commitDated('1700000500');
+    commitDated(date);
+    const history = await extract();
+    expect(history.commits.map((entry) => entry.time)).toEqual([0, 1700000500, 1700000500]);
+  });
+
+  it('is not affected by a log output encoding setting', async () => {
+    write('日本.txt', lines(1));
+    commit();
+    write('../config', '[i18n]\n  logOutputEncoding = UTF-16\n');
+    vi.stubEnv('GIT_CONFIG_GLOBAL', join(root, 'config'));
+    const history = await extract();
+    expect(history.files).toEqual([{ path: '日本.txt', changes: [[0, 1]] }]);
+  });
+
   it('rejects a shallow clone', async () => {
     write('a.txt', lines(1));
     commit();

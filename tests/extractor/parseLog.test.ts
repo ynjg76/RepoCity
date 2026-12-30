@@ -77,6 +77,15 @@ describe('parseLog', () => {
   });
 
   it.each([
+    ['empty', ''],
+    ['oversized', '99999999999999999999'],
+    ['negative', '-5'],
+  ])('gives a commit with an %s date the previous time, or 0', async (_name, date) => {
+    const log = Buffer.from(`@${FIRST} ${date}\0@${SECOND} 200\0@${THIRD} ${date}\0`);
+    expect((await parse([log])).map((commit) => commit.time)).toEqual([0, 200, 200]);
+  });
+
+  it.each([
     ['cut inside a record', LOG.subarray(0, LOG.length - 3)],
     ['cut before the line counts', LOG.subarray(0, LOG.indexOf('3\t0\t'))],
     ['an unknown record', Buffer.from('surprise\0')],
