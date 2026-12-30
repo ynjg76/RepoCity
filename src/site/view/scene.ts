@@ -36,6 +36,8 @@ export interface CityView {
    * be outside of it. Null if there is no such building, or if it is behind the camera.
    */
   roofOnScreen(file: number): Point | null;
+  /** Centers the city again, to be called when the styles have changed the room for it. */
+  refit(): void;
   getCamera(): CameraPose;
   setCamera(p: CameraPose): void;
   /**
@@ -194,6 +196,7 @@ function drawingView(canvas: HTMLCanvasElement, renderer: WebGLRenderer): CityVi
       if (z > 1) return null;
       return { x: ((x + 1) / 2) * canvas.clientWidth, y: ((1 - y) / 2) * canvas.clientHeight };
     },
+    refit: resize,
     getCamera: () => camera.getPose(),
     setCamera(p) {
       camera.setPose(p);

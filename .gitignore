@@ -6,3 +6,4 @@ playwright-report
 .superpowers
 public/gallery
 dist-cli
+public/gallery-*

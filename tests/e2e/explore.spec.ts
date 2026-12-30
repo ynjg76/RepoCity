@@ -41,7 +41,7 @@ async function drag(page: Page, name: string, content: Buffer, until: 'held' | '
 }
 
 test.describe('home', () => {
-  test('says what this is, and asks nobody for anything', async ({ page }) => {
+  test('says what this is, and asks only for the list of the gallery', async ({ page }) => {
     const requests: string[] = [];
     page.on('request', (r) => requests.push(new URL(r.url()).pathname));
     await serve(page);
@@ -54,7 +54,9 @@ test.describe('home', () => {
     await expect(page.locator('.home .file-line')).toContainText('drop a history file anywhere');
     await expect(page.locator('.timeline, .search, .legend, .details')).toHaveCount(0);
     await drawn(page);
-    expect(requests.filter((path) => path !== '/' && !path.startsWith('/assets/'))).toEqual([]);
+    expect(requests.filter((path) => path !== '/' && !path.startsWith('/assets/'))).toEqual([
+      '/gallery/index.json',
+    ]);
   });
 
   test('opens a pasted repo', async ({ page }) => {

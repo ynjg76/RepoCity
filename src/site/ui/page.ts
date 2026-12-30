@@ -1,10 +1,12 @@
 import { createLanguageCounter, type LanguageCount } from '../../core/languageCounts';
 import type { Actions, Page, Screen } from '../app';
+import { galleryIndex } from '../data/gallery';
 import { parseRepoInput } from '../url';
-import type { Point } from '../view/scene';
+import type { CityView } from '../view/scene';
 import { createControls, type Controls } from './controls';
 import { create, createOutsideLink } from './dom';
 import { createDropZone } from './dropZone';
+import { createGallery } from './gallery';
 import { createHeading, noticesOf, summaryOf } from './heading';
 import { createRepoBox } from './home';
 import { createTools } from './tools';
@@ -19,7 +21,7 @@ const REPLAY_HELP = 'https://github.com/ynjg76/RepoCity#readme';
 /** Puts everything around the canvas on the page. */
 export function createPage(
   main: HTMLElement,
-  roofOnScreen: (file: number) => Point | null,
+  { roofOnScreen, refit }: Pick<CityView, 'roofOnScreen' | 'refit'>,
   actions: Actions,
 ): Page {
   /** For screen readers. It is always there, since a region that appears is often not read. */
@@ -30,8 +32,8 @@ export function createPage(
   const heading = createHeading();
   const tools = createTools(actions, announce);
   const box = createRepoBox('home', actions, announce);
-  // The gallery of repos with a replay will follow the box here.
-  const home = create('section', 'home', box.element);
+  const gallery = createGallery(galleryIndex(), refit);
+  const home = create('section', 'home', box.element, gallery);
   const replayNote = createReplayNote();
   heading.element.append(home);
   main.append(tools.element, heading.element, replayNote, announcer);

@@ -1,10 +1,11 @@
 /// <reference types="vite/client" />
 import { HASH_PATTERN, HistoryError, MAX_FILES, type History } from '../../core/history';
+import { galleryIndex } from './gallery';
+import { isObject } from './isObject';
 import { readHistory } from './readHistory';
 
 /** The tree API gives bytes, not lines. */
 const BYTES_PER_LINE = 35;
-const GALLERY_FILE_PATTERN = /^[\w.-]+\.json\.gz$/;
 /** Enough for any error message GitHub sends. */
 const MAX_ERROR_BYTES = 64 * 1024;
 
@@ -30,20 +31,12 @@ type Attempt =
   | { kind: 'missing' }
   | { kind: 'failed'; notice: string };
 
-interface GalleryEntry {
-  readonly repo: string;
-  readonly file: string;
-}
-
 interface Request {
   readonly owner: string;
   readonly repo: string;
   readonly signal: AbortSignal;
   readonly fetchFn: typeof fetch;
 }
-
-/** Keyed by fetch function: once per page in the browser, and separate for each test's fake. */
-const galleryIndexes = new WeakMap<typeof fetch, Promise<readonly GalleryEntry[]>>();
 
 /**
  * Finds a repo's history: the gallery, then the owner's `repo-city` branch, then today's file
@@ -115,41 +108,6 @@ async function fromGallery(request: Request): Promise<Attempt> {
   const entry = entries.find(({ repo }) => repo.toLowerCase() === name);
   if (!entry) return { kind: 'missing' };
   return fromFile(request, `${import.meta.env.BASE_URL}gallery/${entry.file}`);
-}
-
-/** The gallery's list, or an empty one if it cannot be read. */
-function galleryIndex(fetchFn: typeof fetch): Promise<readonly GalleryEntry[]> {
-  let index = galleryIndexes.get(fetchFn);
-  if (!index) {
-    index = fetchGalleryIndex(fetchFn);
-    galleryIndexes.set(fetchFn, index);
-  }
-  return index.catch(() => {
-    galleryIndexes.delete(fetchFn);
-    return [];
-  });
-}
-
-// Takes no signal: the result is shared, so one caller's abort must not fail it for others.
-async function fetchGalleryIndex(fetchFn: typeof fetch): Promise<readonly GalleryEntry[]> {
-  const response = await fetchFn(`${import.meta.env.BASE_URL}gallery/index.json`);
-  if (!response.ok) {
-    discard(response);
-    throw new Error(`Gallery index returned ${response.status}`);
-  }
-  const data: unknown = await response.json();
-  if (!Array.isArray(data)) throw new Error('Gallery index is not a list');
-  return data.filter(isGalleryEntry);
-}
-
-function isGalleryEntry(value: unknown): value is GalleryEntry {
-  if (!isObject(value)) return false;
-  const { repo, file } = value;
-  return typeof repo === 'string' && typeof file === 'string' && GALLERY_FILE_PATTERN.test(file);
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
 }
 
 /** Stops waiting for `promise` when `signal` aborts, without stopping the work behind it. */

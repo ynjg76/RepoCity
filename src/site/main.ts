@@ -18,7 +18,7 @@ const app = createApp({
     push: (hash) => history.pushState(null, '', hash || location.pathname + location.search),
     replace: (hash) => history.replaceState(null, '', hash),
   },
-  createPage: (actions) => createPage(main, view.roofOnScreen, actions),
+  createPage: (actions) => createPage(main, view, actions),
 });
 
 // Without WebGL, the view has already put a message in the place of the canvas.

@@ -25,6 +25,7 @@
     "e2e": "playwright test",
     "verify": "tsx scripts/verify-repo.ts",
     "draw": "tsx scripts/draw-city.ts",
+    "gallery": "tsx scripts/build-gallery.ts",
     "build:languages": "tsx scripts/build-languages.ts"
   },
   "devDependencies": {

@@ -1,0 +1,96 @@
+/* The repos that are ready to replay: a ledger on Home, under the repo box. */
+.gallery {
+  margin-top: 28px;
+}
+
+.gallery h2 {
+  margin-bottom: 8px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.gallery ul {
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.gallery a {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: 12px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+  font-size: 15px;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+/* Like the wood of the model, along the near edge of the row that is pointed at. */
+.gallery a:hover,
+.gallery a:focus-visible {
+  background: var(--card);
+  box-shadow: inset 4px 0 var(--plate);
+}
+
+.gallery a:active {
+  background: var(--bg);
+}
+
+.gallery a:focus-visible {
+  outline-offset: -3px;
+}
+
+.gallery .size {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* With a gallery the words can be longer than the window. They then scroll, and the city stays. */
+[data-screen='home']:has(.gallery:not([hidden])),
+[data-screen='error']:has(.gallery:not([hidden])) {
+  padding-bottom: 16px;
+  overflow-y: auto;
+}
+
+[data-screen='home']:has(.gallery:not([hidden])) .heading,
+[data-screen='error']:has(.gallery:not([hidden])) .heading {
+  pointer-events: auto;
+}
+
+/* On a phone, two columns, with the city below them. */
+@media (max-width: 600px) {
+  .gallery {
+    margin-top: 20px;
+  }
+
+  .gallery ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    column-gap: 12px;
+    border-bottom: 0;
+  }
+
+  .gallery a {
+    flex-direction: column;
+    align-items: flex-start;
+    height: 100%;
+    min-height: 44px;
+    padding: 5px 6px;
+    /* Over the city, when the window is too low for both. */
+    background: var(--backing);
+    font-size: 14px;
+  }
+
+  .gallery .size {
+    font-size: 11.5px;
+  }
+
+  [data-screen='home']:has(.gallery:not([hidden])) canvas,
+  [data-screen='error']:has(.gallery:not([hidden])) canvas {
+    --room: 590 0 0 0;
+  }
+}

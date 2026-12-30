@@ -4,16 +4,13 @@
  */
 import { spawn } from 'node:child_process';
 import { isUtf8 } from 'node:buffer';
-import { rmSync } from 'node:fs';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { BINARY, DELETED, decodeHistory, encodeHistory, type History } from '../src/core/history';
 import { isRepoName } from '../src/extractor/cli';
 import { extractHistory, gitEnv } from '../src/extractor/extract';
+import { githubUrl, withClone } from './clone';
 
 /** Content with a NUL byte this early is binary. */
 const BINARY_PROBE = 8000;
@@ -147,9 +144,7 @@ async function* splitBatch(output: Readable): AsyncGenerator<Buffer> {
 
 /** Runs git directly, never through a shell. */
 function startGit(args: readonly string[]) {
-  // A repo that does not exist must fail, not wait for a password.
-  const env = { ...gitEnv(), GIT_TERMINAL_PROMPT: '0' };
-  const child = spawn('git', args, { env, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn('git', args, { env: gitEnv(), stdio: ['pipe', 'pipe', 'inherit'] });
   // If git exits early, "done" reports it. The broken pipe must not end the script first.
   child.stdin.on('error', () => {});
   const done = new Promise<void>((resolve, reject) => {
@@ -165,17 +160,7 @@ function startGit(args: readonly string[]) {
 }
 
 async function verify(repo: string): Promise<number> {
-  const clone = await mkdtemp(join(tmpdir(), 'repo-city-verify-'));
-  const remove = () => rmSync(clone, { recursive: true, force: true });
-  const interrupted = () => {
-    remove();
-    process.exit(130);
-  };
-  process.once('SIGINT', interrupted);
-  try {
-    const url = `https://github.com/${repo}.git`;
-    await startGit(['clone', '--quiet', '--bare', '--single-branch', url, clone]).done;
-
+  return withClone(githubUrl(repo), async (clone) => {
     const started = performance.now();
     const history = await extractHistory(clone, repo);
     const seconds = (performance.now() - started) / 1000;
@@ -197,10 +182,7 @@ async function verify(repo: string): Promise<number> {
       ].join('\n'),
     );
     return mismatches.length === 0 ? 0 : 1;
-  } finally {
-    process.off('SIGINT', interrupted);
-    remove();
-  }
+  });
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

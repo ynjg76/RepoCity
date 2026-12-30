@@ -57,6 +57,7 @@ function open(address = '') {
     onPick: (cb) => void (pick = cb),
     focus: vi.fn(),
     roofOnScreen: () => null,
+    refit: vi.fn(),
     getCamera: () => POSE,
     setCamera: vi.fn(),
     onCameraChange: (cb) => void (reportCamera = cb),

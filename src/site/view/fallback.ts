@@ -19,6 +19,7 @@ export function idleView(): CityView {
     onPick() {},
     focus() {},
     roofOnScreen: () => null,
+    refit() {},
     getCamera: () => nowhere,
     setCamera() {},
     onCameraChange() {},

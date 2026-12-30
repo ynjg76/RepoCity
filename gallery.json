@@ -1,0 +1,12 @@
+[
+  "expressjs/express",
+  "pallets/flask",
+  "facebook/react",
+  "vuejs/core",
+  "sveltejs/svelte",
+  "redis/redis",
+  "d3/d3",
+  "psf/requests",
+  "LemLib/LemLib",
+  "purduesigbots/pros"
+]

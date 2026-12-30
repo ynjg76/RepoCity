@@ -2,6 +2,7 @@
 @import './styles/timeline.css';
 @import './styles/explore.css';
 @import './styles/page.css';
+@import './styles/gallery.css';
 
 :root {
   /* Page */
