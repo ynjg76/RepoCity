@@ -2,30 +2,21 @@
 
 Repo City draws a GitHub repo as a wooden model city in 3D and replays its history.
 
+**[Open Repo City](https://ynjg76.github.io/RepoCity/)**, or go straight to [the express repo](https://ynjg76.github.io/RepoCity/#/expressjs/express).
+
 ![The express repo as a wooden model city, with a timeline along the bottom](docs/images/express.png)
 
 Folders are districts, and each file is a building. More lines make a taller building, and the color of the roof is the language. Drag the timeline, or press Play, to watch the city change from the first commit to the latest.
 
-The website is not online yet. Until it is, you can run it on your own computer.
-
 ## See a repo
 
-You need Git and Node 22.12 or newer.
-
-```sh
-git clone https://github.com/ynjg76/RepoCity.git
-cd RepoCity
-npm ci
-npm run dev
-```
-
-Open the address that it prints, and type the name of a public repo, such as `expressjs/express`.
+Open [the site](https://ynjg76.github.io/RepoCity/) and type the name of a public repo, such as `expressjs/express`.
 
 You see today's city. For a replay, the site needs a history file, which comes from one of these places:
 
 - **The repo's owner**, who has [turned on replay](#turn-on-replay-for-your-repo).
-- **The gallery**, a list of well-known repos. To build it on your computer, run `npm run gallery`, which clones all of them.
-- **You.** In a full clone of the repo, run the command below. Then drop the `history.json.gz` that it writes on the page. The file is not uploaded anywhere. The clone needs an `origin` on github.com. Without one, add `--repo owner/name` to the command.
+- **The gallery**, a list of well-known repos on the home page.
+- **You.** You need Git, Node 22.12 or newer, and a clone of this repo. In a full clone of the repo that you want to see, run the command below. Then drop the `history.json.gz` that it writes on the page. The file is not uploaded anywhere. The clone needs an `origin` on github.com. Without one, add `--repo owner/name` to the command.
 
 ```sh
 node path/to/RepoCity/action/repo-city.js
@@ -120,6 +111,7 @@ With a search and the whole list of languages open, a single frame of a replay s
 - Without a login, GitHub's API answers 60 requests an hour from one address. Opening today's city takes one. Replays take none.
 - A history can hold up to 200,000 files, and an era up to 30,000 plots.
 - The site has not been tested in Firefox or Safari, or on a real phone.
+- The GitHub Action has been tested on a Mac only, and has not run on GitHub yet.
 
 ## Contributing
 

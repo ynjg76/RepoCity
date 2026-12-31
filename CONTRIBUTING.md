@@ -39,6 +39,10 @@ A unit test fails while the file is out of date. Do not edit it by hand.
 2. Run `npm run verify -- owner/name`. It clones the repo and compares the extracted history with what git holds. There should be 0 mismatches.
 3. Run `npm run gallery`, then `npm run dev`, and look at the city. The first command clones every repo in the list. The files that it builds in `public/gallery` are not committed.
 
+## Publish the site
+
+GitHub Pages serves the `gh-pages` branch, which holds a copy of `dist` and an empty `.nojekyll` file. Nothing updates it by itself: run `npm run gallery` and `npm run build`, then replace what is on that branch.
+
 ## Commit messages
 
 `<type>: <description>`, such as `fix: keep focus in the language list on resize`. The types are feat, fix, refactor, docs, test, chore, perf, and ci.
