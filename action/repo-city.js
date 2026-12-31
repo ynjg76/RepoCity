@@ -132,8 +132,11 @@ var ExtractError = class extends Error {
 };
 var SUBMODULE_MODE = "160000";
 var ABSENT_MODE = "000000";
+/** How much of git's error output is kept. */
+var MAX_STDERR = 4e3;
 var NEWLINE = 10;
-var URL_IN_TEXT = /[a-z0-9+.-]+:\/\/\S*/gi;
+/** Up to the next space, but without the quote and colon that git may put after it. */
+var URL_IN_TEXT = /[a-z0-9+.-]+:\/\/\S*?(?='?:?(?:\s|$))/gi;
 /** Inherited variables that would point git at another repository's data. */
 var REPO_VARIABLES = [
 	"GIT_DIR",
@@ -285,8 +288,11 @@ function startGit(repoDir, args) {
 		]
 	});
 	let stderr = "";
+	let isCut = false;
 	child.stderr.setEncoding("utf8").on("data", (text) => {
-		stderr = (stderr + text).slice(-4e3);
+		stderr += text;
+		isCut ||= stderr.length > MAX_STDERR;
+		stderr = stderr.slice(-4e3);
 	});
 	const done = new Promise((resolve, reject) => {
 		child.on("error", (error) => {
@@ -294,7 +300,7 @@ function startGit(repoDir, args) {
 		});
 		child.on("close", (status, signal) => {
 			if (status === 0) return resolve();
-			reject(new GitExit(status, `git ${signal ? `was stopped by ${signal}` : `exited with status ${status}`}\n${stderr.trim().replace(URL_IN_TEXT, "<url>")}`));
+			reject(new GitExit(status, `git ${signal ? `was stopped by ${signal}` : `exited with status ${status}`}\n${(isCut ? stderr.replace(/^[^\n]*/, "") : stderr).trim().replace(URL_IN_TEXT, "<url>")}`));
 		});
 	});
 	done.catch(() => {});

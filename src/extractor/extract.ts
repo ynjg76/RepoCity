@@ -22,7 +22,8 @@ const ABSENT_MODE = '000000';
 /** How much of git's error output is kept. */
 const MAX_STDERR = 4000;
 const NEWLINE = 0x0a;
-const URL_IN_TEXT = /[a-z0-9+.-]+:\/\/\S*/gi;
+/** Up to the next space, but without the quote and colon that git may put after it. */
+const URL_IN_TEXT = /[a-z0-9+.-]+:\/\/\S*?(?='?:?(?:\s|$))/gi;
 /** Inherited variables that would point git at another repository's data. */
 const REPO_VARIABLES = [
   'GIT_DIR',
@@ -191,8 +192,11 @@ function startGit(repoDir: string, args: readonly string[]): Git {
   const env = gitEnv();
   const child = spawn('git', ['-C', repoDir, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stderr = '';
+  let isCut = false;
   child.stderr.setEncoding('utf8').on('data', (text: string) => {
-    stderr = (stderr + text).slice(-MAX_STDERR);
+    stderr += text;
+    isCut ||= stderr.length > MAX_STDERR;
+    stderr = stderr.slice(-MAX_STDERR);
   });
   const done = new Promise<void>((resolve, reject) => {
     child.on('error', (error: NodeJS.ErrnoException) => {
@@ -202,8 +206,9 @@ function startGit(repoDir: string, args: readonly string[]): Git {
     child.on('close', (status, signal) => {
       if (status === 0) return resolve();
       const how = signal ? `was stopped by ${signal}` : `exited with status ${status}`;
-      // Without any URL, since one can hold a token.
-      reject(new GitExit(status, `git ${how}\n${stderr.trim().replace(URL_IN_TEXT, '<url>')}`));
+      // Without any URL, since one can hold a token. A cut line may begin within one.
+      const whole = isCut ? stderr.replace(/^[^\n]*/, '') : stderr;
+      reject(new GitExit(status, `git ${how}\n${whole.trim().replace(URL_IN_TEXT, '<url>')}`));
     });
   });
   // Callers await this later; an early failure must not count as unhandled.

@@ -86,18 +86,39 @@ describe('repo-city', () => {
     expect(stdout + stderr).not.toMatch(/s3cret|x-access-token|user@|https:/);
   });
 
-  it('prints no address that git reports, since one can hold a token', async () => {
-    seed('https://github.com/o/r');
+  /** Has every `git log` print this on stderr and fail. */
+  function breakGitLog(output: string): void {
     const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
     const bin = join(root, 'bin');
     mkdirSync(bin);
-    const failure = 'fatal: unable to access https://s3cret@github.com/o/r/ : error 403';
-    const script = `case " $* " in *" log "*) echo "${failure}" >&2; exit 128 ;; esac`;
+    writeFileSync(join(root, 'stderr'), output);
+    const script = `case " $* " in *" log "*) cat '${join(root, 'stderr')}' >&2; exit 128 ;; esac`;
     writeFileSync(join(bin, 'git'), `#!/bin/sh\n${script}\nexec '${real}' "$@"\n`);
     chmodSync(join(bin, 'git'), 0o755);
     vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`);
-    expectFailure(await run([], repo), 'unable to access <url> : error 403');
-    expect(stderr).not.toMatch(/s3cret|github\.com/);
+  }
+
+  it.each([
+    ['https://s3cret@github.com/o/r/ : error 403', '<url> : error 403'],
+    ["'https://s3cret@github.com/o/r/': The requested URL", "'<url>': The requested URL"],
+    ["'https://user:s3c'ret@github.com/o/r/' in config", "'<url>' in config"],
+  ])('prints no address that git reports, since one can hold a token: %s', async (told, printed) => {
+    seed('https://github.com/o/r');
+    breakGitLog(`fatal: unable to access ${told}\n`);
+    expectFailure(await run([], repo), `unable to access ${printed}`);
+    expect(stderr).not.toMatch(/s3c|ret@|github\.com/);
+  });
+
+  it.each([
+    ['a line of its own', 'fatal: the end\n', 'the end'],
+    ['no other line', '', 'exited with status 128'],
+  ])('prints no part of an address that was cut, with %s', async (_name, ending, printed) => {
+    seed('https://github.com/o/r');
+    // Only the last 4000 characters are kept, which begin within the token.
+    const rest = `cret@github.com/o/r/ ${'x'.repeat(4000)}`.slice(0, 4000 - ending.length - 1);
+    breakGitLog(`fatal: https://s3${rest}\n${ending}`);
+    expectFailure(await run([], repo), printed);
+    expect(stderr).not.toMatch(/cret|github\.com/);
   });
 
   it.each([[[]], [['--repo', 'o/r']]])(

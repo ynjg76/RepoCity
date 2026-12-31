@@ -73,9 +73,12 @@ export function createPage(
       if (shown !== latest) update?.(latest);
       refit();
     } finally {
-      if (shown !== latest) update?.(shown);
-      unfold?.();
-      above.scrollTop = scrollTop;
+      try {
+        if (shown !== latest) update?.(shown);
+      } finally {
+        unfold?.();
+        above.scrollTop = scrollTop;
+      }
     }
   }
 

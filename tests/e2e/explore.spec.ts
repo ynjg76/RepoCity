@@ -521,52 +521,6 @@ test.describe('the legend', () => {
     await expect(rows(page)).toHaveCount(6);
   });
 
-  test('comes back with its commit when fitting the city around the words fails', async ({ page }) => {
-    await serve(page, { '/page.html': PAGE_ALONE });
-    await page.goto(`${DEV_SITE}/page.html`);
-    await page.waitForFunction(() => 'createPage' in window);
-    await page.evaluate((history) => {
-      const view = {
-        roofOnScreen: () => null,
-        refit: () => {
-          throw new Error('broken');
-        },
-      };
-      const nothing = () => {};
-      const actions = {
-        openRepo: nothing,
-        openFile: nothing,
-        setCommit: nothing,
-        select: nothing,
-        visit: nothing,
-        highlight: nothing,
-        currentLink: () => '#/',
-      };
-      const city = {
-        history,
-        repo: null,
-        isToday: false,
-        isIncomplete: false,
-        replayWouldHelp: false,
-        isShareable: true,
-        notices: [],
-      };
-      const made = (window as unknown as { createPage: typeof createPage }).createPage(
-        document.querySelector('main')!,
-        view,
-        actions,
-      );
-      try {
-        made.show({ kind: 'city', city, commit: 1, canExplore: true });
-      } catch {
-        // What is on the page afterward is what counts.
-      }
-    }, TOWN);
-
-    await expect(summary(page)).toHaveText('13 files on 15 February 2020');
-    await expect(page.locator('.legend')).not.toHaveAttribute('data-folded');
-  });
-
   /** A page with nothing but what is around the canvas, for a test to give its own view. */
   const PAGE_ALONE = `<!doctype html>
 <title>Page</title>
@@ -576,6 +530,75 @@ test.describe('the legend', () => {
   import { createPage } from '/src/site/ui/page.ts';
   window.createPage = createPage;
 </script>`;
+
+  /**
+   * Shows commit 1 of the town on a page of its own, where this fails: fitting the city around the
+   * words, or changing the words back to the shown commit after that.
+   */
+  async function showBroken(page: Page, broken: 'fitting' | 'changing back'): Promise<void> {
+    await serve(page, { '/page.html': PAGE_ALONE });
+    await page.goto(`${DEV_SITE}/page.html`);
+    await page.waitForFunction(() => 'createPage' in window);
+    await page.evaluate(
+      ([history, broken]) => {
+        const refit = () => {
+          document.querySelector('.above')!.scrollTop = 40;
+          if (broken === 'fitting') throw new Error(broken);
+          Object.defineProperty(history.commits[1]!, 'time', {
+            get() {
+              throw new Error(broken);
+            },
+          });
+        };
+        const nothing = () => {};
+        const actions = {
+          openRepo: nothing,
+          openFile: nothing,
+          setCommit: nothing,
+          select: nothing,
+          visit: nothing,
+          highlight: nothing,
+          currentLink: () => '#/',
+        };
+        const city = {
+          history,
+          repo: null,
+          isToday: false,
+          isIncomplete: false,
+          replayWouldHelp: false,
+          isShareable: true,
+          notices: [],
+        };
+        const made = (window as unknown as { createPage: typeof createPage }).createPage(
+          document.querySelector('main')!,
+          { roofOnScreen: () => null, refit },
+          actions,
+        );
+        try {
+          made.show({ kind: 'city', city, commit: 1, canExplore: true });
+        } catch {
+          // What is on the page afterward is what counts.
+        }
+      },
+      [TOWN, broken] as const,
+    );
+  }
+
+  test('comes back with its commit when fitting the city around the words fails', async ({ page }) => {
+    await showBroken(page, 'fitting');
+
+    await expect(summary(page)).toHaveText('13 files on 15 February 2020');
+    await expect(page.locator('.legend')).not.toHaveAttribute('data-folded');
+  });
+
+  test('comes back where it was scrolled when its commit does not', async ({ page }) => {
+    // Too low for the words, so that they scroll.
+    await page.setViewportSize({ width: 320, height: 300 });
+    await showBroken(page, 'changing back');
+
+    await expect(page.locator('.legend')).not.toHaveAttribute('data-folded');
+    expect(await page.locator('.above').evaluate((above) => above.scrollTop)).toBe(0);
+  });
 
   test('counts the files of the shown commit', async ({ page }) => {
     await openCity(page, CITY, ownerWith(TOWN));
