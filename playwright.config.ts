@@ -6,6 +6,8 @@ const portOf = (site: string) => new URL(site).port;
 export default defineConfig({
   testDir: 'tests/e2e',
   forbidOnly: Boolean(process.env['CI']),
+  // Without a graphics card the processor draws the cities, which keeps several cores busy.
+  workers: 2,
   use: { ...devices['Desktop Chrome'], baseURL: SITE },
   webServer: [
     {
