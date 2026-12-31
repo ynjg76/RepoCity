@@ -462,6 +462,13 @@ test.describe('search', () => {
     expect(await brightness(page)).toBeGreaterThan(0.98 * plain);
   });
 
+  test('says whether its list is open, also before anything is typed', async ({ page }) => {
+    await openCity(page, CITY, ownerWith(TOWN));
+    await expect(search(page)).toHaveAttribute('aria-expanded', 'false');
+    await search(page).fill('.js');
+    await expect(search(page)).toHaveAttribute('aria-expanded', 'true');
+  });
+
   test('chooses from the list by keyboard and by mouse', async ({ page }) => {
     await openCity(page, CITY, ownerWith(TOWN));
     await search(page).fill('.js');

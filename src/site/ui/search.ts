@@ -192,6 +192,7 @@ function buildSearch() {
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-controls', 'matches');
+  input.setAttribute('aria-expanded', 'false');
   const label = create('label', '', 'Find a file');
   label.htmlFor = input.id;
 
