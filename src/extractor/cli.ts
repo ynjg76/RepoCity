@@ -13,7 +13,8 @@ const ASK_FOR_REPO = 'pass --repo <owner/name>';
 
 const GITHUB_ORIGINS = [
   /^git@github\.com:(.+?)(?:\.git)?$/,
-  /^https:\/\/github\.com\/(.+?)(?:\.git)?$/,
+  // A login or token may come before the host.
+  /^https:\/\/(?:[^/?#]*@)?github\.com\/(.+?)(?:\.git)?$/,
   /^ssh:\/\/git@github\.com\/(.+?)(?:\.git)?$/,
 ];
 const REPO_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*\/(?!\.\.?$)[A-Za-z0-9_.-]+$/;

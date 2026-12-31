@@ -35,8 +35,12 @@ beforeEach(() => {
 });
 
 function publish(...args: string[]) {
+  return publishFrom(clone, ...args);
+}
+
+function publishFrom(cwd: string, ...args: string[]) {
   const { status, stdout, stderr } = spawnSync('bash', [SCRIPT, ...args], {
-    cwd: clone,
+    cwd,
     encoding: 'utf8',
   });
   return { status, stdout, stderr };
@@ -152,6 +156,30 @@ describe('publish.sh', () => {
     expectRefusal(/repo-city.*holds something other than history\.json\.gz.*Rename or delete/s);
   });
 
+  it.each([
+    ['a symlink', '120000', () => inClone('rev-parse', 'HEAD:a.txt')],
+    ['a submodule', '160000', () => inClone('rev-parse', 'HEAD')],
+  ])('refuses to replace a branch whose history.json.gz is %s', (_, mode, object) => {
+    // Made with plumbing, so that it does not depend on what the file system can hold.
+    inClone('update-index', '--add', '--cacheinfo', `${mode},${object()},history.json.gz`);
+    inClone('rm', '-q', '--cached', 'a.txt', '.gitattributes');
+    const made = inClone('commit-tree', '-m', 'mine', inClone('write-tree'));
+    inClone('push', '-q', 'origin', `${made}:${BRANCH}`);
+    expect(inRemote('ls-tree', BRANCH)).toMatch(new RegExp(`^${mode} .*\thistory\.json\.gz$`));
+    expectRefusal(/holds something other than history\.json\.gz/);
+  });
+
+  it('works from a folder inside the clone', () => {
+    const folder = join(clone, 'some folder');
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'history'), HISTORY);
+    // A second run, so that the branch is there to be looked at.
+    for (let run = 0; run < 2; run++) {
+      expect(publishFrom(folder, 'history')).toMatchObject({ status: 0, stderr: '' });
+    }
+    expect(inRemote('ls-tree', '-r', '--name-only', BRANCH)).toBe('history.json.gz');
+  });
+
   it('refuses to run on the branch that it would replace', () => {
     inClone('checkout', '-q', '-b', 'repo-city');
     expectRefusal(/checked out.*Switch to/s);
@@ -187,7 +215,7 @@ describe('publish.sh', () => {
   it('says what to check when the remote refuses the push', () => {
     const refusal = 'GH006: Protected branch update failed';
     writeExecutable(join(remote, 'hooks/pre-receive'), `#!/bin/sh\necho '${refusal}' >&2\nexit 1\n`);
-    expectRefusal(/GH006: Protected branch.*contents: write.*protection rule/s);
+    expectRefusal(/GH006: Protected branch.*contents: write.*protection rule.*persist-credentials/s);
   });
 
   it('passes on the exit code of git', () => {

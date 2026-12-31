@@ -81,6 +81,6 @@ output=$(git push --force-with-lease="$REF:$tip" --no-follow-tags --recurse-subm
       fail "The $BRANCH branch on origin changed while this ran, so it was not replaced. Run this again." $status
       ;;
   esac
-  fail "The $BRANCH branch could not be pushed. If GitHub refused it, check two things: the workflow has \"permissions: contents: write\", and no branch protection rule or ruleset covers $BRANCH." $status
+  fail "The $BRANCH branch could not be pushed. If GitHub refused it, check three things: the workflow has \"permissions: contents: write\", no branch protection rule or ruleset covers $BRANCH, and \"persist-credentials\" is left on in actions/checkout." $status
 }
 printf 'Published %s to the %s branch\n' "$FILE" "$BRANCH"

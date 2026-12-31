@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -76,6 +76,45 @@ describe('repo-city', () => {
   });
 
   it.each([
+    'https://x-access-token:s3cret@github.com/o/r.git',
+    'https://s3cret@github.com/o/r',
+    'https://user@github.com/o/r.git',
+  ])('accepts a login in origin %s, and prints none of it', async (origin) => {
+    seed(origin);
+    expect(await run([], repo)).toBe(0);
+    expect(read().repo).toBe('o/r');
+    expect(stdout + stderr).not.toMatch(/s3cret|x-access-token|user@|https:/);
+  });
+
+  it('prints no address that git reports, since one can hold a token', async () => {
+    seed('https://github.com/o/r');
+    const real = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+    const bin = join(root, 'bin');
+    mkdirSync(bin);
+    const failure = 'fatal: unable to access https://s3cret@github.com/o/r/ : error 403';
+    const script = `case " $* " in *" log "*) echo "${failure}" >&2; exit 128 ;; esac`;
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\n${script}\nexec '${real}' "$@"\n`);
+    chmodSync(join(bin, 'git'), 0o755);
+    vi.stubEnv('PATH', `${bin}:${process.env['PATH']}`);
+    expectFailure(await run([], repo), 'unable to access <url> : error 403');
+    expect(stderr).not.toMatch(/s3cret|github\.com/);
+  });
+
+  it.each([[[]], [['--repo', 'o/r']]])(
+    'says how to trust a folder of another owner, given %j',
+    async (argv) => {
+      seed('https://github.com/o/r');
+      // Git's own switch for trying this without a second user.
+      vi.stubEnv('GIT_TEST_ASSUME_DIFFERENT_OWNER', '1');
+      expectFailure(await run(argv, repo), 'dubious ownership');
+      // The whole command, with the folder, so that it can be copied.
+      const command = `git config --global --add safe.directory ${realpathSync(repo)}`;
+      expect(stderr).toContain(command);
+      expect(stderr).not.toMatch(/not a git repository/i);
+    },
+  );
+
+  it.each([
     'https://github.com/my-org/d3.js.git',
     'git@github.com:my-org/d3.js',
     'git@github.com:my-org/d3.js.git',
@@ -109,7 +148,12 @@ describe('repo-city', () => {
 
   it.each([
     'https://gitlab.com/o/r.git',
-    'https://x-access-token:s3cret@github.com/o/r.git',
+    'https://x-access-token:s3cret@gitlab.com/o/r.git',
+    'https://x-access-token:s3cret@github.com/o/r/extra',
+    'https://s3cret@github.com.example.test/o/r',
+    'https://example.test/s3cret@github.com/o/r',
+    'https://example.test#s3cret@github.com/o/r',
+    'https://example.test?s3cret@github.com/o/r',
     'https://github.com.example.test/o/r',
     'https://github.com/o/r/extra',
     '/local/s3cret/path',

@@ -2,6 +2,8 @@ import { gzipSync } from 'node:zlib';
 import { expect, type Page } from '@playwright/test';
 import { encodeHistory } from '../../src/core/history';
 import { colorsAt, historyUrl, openCity, ownerWith, serve, test, treeUrl } from './pages';
+import { DEV_SITE } from './sites';
+import type { createPage } from '../../src/site/ui/page';
 import {
   CITY,
   HASHES,
@@ -518,6 +520,62 @@ test.describe('the legend', () => {
     await page.getByRole('button', { name: 'Show fewer' }).click();
     await expect(rows(page)).toHaveCount(6);
   });
+
+  test('comes back with its commit when fitting the city around the words fails', async ({ page }) => {
+    await serve(page, { '/page.html': PAGE_ALONE });
+    await page.goto(`${DEV_SITE}/page.html`);
+    await page.waitForFunction(() => 'createPage' in window);
+    await page.evaluate((history) => {
+      const view = {
+        roofOnScreen: () => null,
+        refit: () => {
+          throw new Error('broken');
+        },
+      };
+      const nothing = () => {};
+      const actions = {
+        openRepo: nothing,
+        openFile: nothing,
+        setCommit: nothing,
+        select: nothing,
+        visit: nothing,
+        highlight: nothing,
+        currentLink: () => '#/',
+      };
+      const city = {
+        history,
+        repo: null,
+        isToday: false,
+        isIncomplete: false,
+        replayWouldHelp: false,
+        isShareable: true,
+        notices: [],
+      };
+      const made = (window as unknown as { createPage: typeof createPage }).createPage(
+        document.querySelector('main')!,
+        view,
+        actions,
+      );
+      try {
+        made.show({ kind: 'city', city, commit: 1, canExplore: true });
+      } catch {
+        // What is on the page afterward is what counts.
+      }
+    }, TOWN);
+
+    await expect(summary(page)).toHaveText('13 files on 15 February 2020');
+    await expect(page.locator('.legend')).not.toHaveAttribute('data-folded');
+  });
+
+  /** A page with nothing but what is around the canvas, for a test to give its own view. */
+  const PAGE_ALONE = `<!doctype html>
+<title>Page</title>
+<main><div class="above"><canvas></canvas></div></main>
+<script type="module">
+  import '/src/site/styles.css';
+  import { createPage } from '/src/site/ui/page.ts';
+  window.createPage = createPage;
+</script>`;
 
   test('counts the files of the shown commit', async ({ page }) => {
     await openCity(page, CITY, ownerWith(TOWN));

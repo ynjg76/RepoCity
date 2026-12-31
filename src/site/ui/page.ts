@@ -69,11 +69,14 @@ export function createPage(
     const { shown, latest } = at;
     const { scrollTop } = above;
     const unfold = controls?.legend.fold();
-    if (shown !== latest) update?.(latest);
-    refit();
-    if (shown !== latest) update?.(shown);
-    unfold?.();
-    above.scrollTop = scrollTop;
+    try {
+      if (shown !== latest) update?.(latest);
+      refit();
+    } finally {
+      if (shown !== latest) update?.(shown);
+      unfold?.();
+      above.scrollTop = scrollTop;
+    }
   }
 
   // The view has already followed the window, but with the words as they are now.

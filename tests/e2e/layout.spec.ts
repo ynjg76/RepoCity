@@ -188,6 +188,8 @@ test.describe('a window that is too low for a city', () => {
     await page.keyboard.press('Shift+Tab');
     await expect(list).toBeFocused();
     await page.keyboard.press('Home');
+    // The list scrolls smoothly, and a key pressed on the way can be lost to what is still moving.
+    await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
     await expect(last).not.toBeInViewport();
     await page.keyboard.press('End');
     await expect(last).toBeInViewport({ ratio: 0.98 });

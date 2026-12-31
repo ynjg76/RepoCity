@@ -133,6 +133,7 @@ var ExtractError = class extends Error {
 var SUBMODULE_MODE = "160000";
 var ABSENT_MODE = "000000";
 var NEWLINE = 10;
+var URL_IN_TEXT = /[a-z0-9+.-]+:\/\/\S*/gi;
 /** Inherited variables that would point git at another repository's data. */
 var REPO_VARIABLES = [
 	"GIT_DIR",
@@ -188,7 +189,7 @@ async function extractHistory(repoDir, repoName) {
 }
 async function checkRepo(repoDir) {
 	if (await gitText(repoDir, ["rev-parse", "--is-shallow-repository"]).catch((error) => {
-		if (!(error instanceof GitExit)) throw error;
+		if (!(error instanceof GitExit) || error.message.includes("safe.directory")) throw error;
 		throw new ExtractError(`Not a git repository: ${repoDir}\n${error.message}`);
 	}) === "true") throw new ExtractError("This is a shallow clone, so most of the history is missing. In GitHub Actions, set \"fetch-depth: 0\" on actions/checkout. Locally, run \"git fetch --unshallow\".");
 	await gitText(repoDir, [
@@ -293,7 +294,7 @@ function startGit(repoDir, args) {
 		});
 		child.on("close", (status, signal) => {
 			if (status === 0) return resolve();
-			reject(new GitExit(status, `git ${signal ? `was stopped by ${signal}` : `exited with status ${status}`}\n${stderr.trim()}`));
+			reject(new GitExit(status, `git ${signal ? `was stopped by ${signal}` : `exited with status ${status}`}\n${stderr.trim().replace(URL_IN_TEXT, "<url>")}`));
 		});
 	});
 	done.catch(() => {});
@@ -318,7 +319,7 @@ var NO_SUCH_REMOTE = 2;
 var ASK_FOR_REPO = "pass --repo <owner/name>";
 var GITHUB_ORIGINS = [
 	/^git@github\.com:(.+?)(?:\.git)?$/,
-	/^https:\/\/github\.com\/(.+?)(?:\.git)?$/,
+	/^https:\/\/(?:[^/?#]*@)?github\.com\/(.+?)(?:\.git)?$/,
 	/^ssh:\/\/git@github\.com\/(.+?)(?:\.git)?$/
 ];
 var REPO_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*\/(?!\.\.?$)[A-Za-z0-9_.-]+$/;

@@ -22,6 +22,7 @@ const ABSENT_MODE = '000000';
 /** How much of git's error output is kept. */
 const MAX_STDERR = 4000;
 const NEWLINE = 0x0a;
+const URL_IN_TEXT = /[a-z0-9+.-]+:\/\/\S*/gi;
 /** Inherited variables that would point git at another repository's data. */
 const REPO_VARIABLES = [
   'GIT_DIR',
@@ -89,7 +90,8 @@ export async function extractHistory(repoDir: string, repoName: string): Promise
 async function checkRepo(repoDir: string): Promise<void> {
   const shallow = await gitText(repoDir, ['rev-parse', '--is-shallow-repository']).catch(
     (error: unknown) => {
-      if (!(error instanceof GitExit)) throw error;
+      // Git names this setting when the folder is another user's, and says how to allow it.
+      if (!(error instanceof GitExit) || error.message.includes('safe.directory')) throw error;
       throw new ExtractError(`Not a git repository: ${repoDir}\n${error.message}`);
     },
   );
@@ -200,7 +202,8 @@ function startGit(repoDir: string, args: readonly string[]): Git {
     child.on('close', (status, signal) => {
       if (status === 0) return resolve();
       const how = signal ? `was stopped by ${signal}` : `exited with status ${status}`;
-      reject(new GitExit(status, `git ${how}\n${stderr.trim()}`));
+      // Without any URL, since one can hold a token.
+      reject(new GitExit(status, `git ${how}\n${stderr.trim().replace(URL_IN_TEXT, '<url>')}`));
     });
   });
   // Callers await this later; an early failure must not count as unhandled.
