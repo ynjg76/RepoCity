@@ -166,7 +166,7 @@ test.describe("today's city", () => {
     await expect(page.getByText(/incomplete/i)).toHaveCount(0);
     await expect(page.getByRole('link', { name: /turn on replay/i })).toHaveAttribute(
       'href',
-      'https://github.com/ynjg76/RepoCity#readme',
+      'https://github.com/ynjg76/RepoCity#turn-on-replay-for-your-repo',
     );
     await visit(page, 'lib/app.js');
     await expect(details(page)).toContainText('1,000 lines (estimated)');

@@ -25,7 +25,7 @@ You see today's city. For a replay, the site needs a history file, which comes f
 
 - **The repo's owner**, who has [turned on replay](#turn-on-replay-for-your-repo).
 - **The gallery**, a list of well-known repos. To build it on your computer, run `npm run gallery`, which clones all of them.
-- **You.** In a full clone of the repo, run the command below. Then drop the `history.json.gz` that it writes on the page. The file is not uploaded anywhere.
+- **You.** In a full clone of the repo, run the command below. Then drop the `history.json.gz` that it writes on the page. The file is not uploaded anywhere. The clone needs an `origin` on github.com. Without one, add `--repo owner/name` to the command.
 
 ```sh
 node path/to/RepoCity/action/repo-city.js
@@ -58,9 +58,9 @@ jobs:
 
 For the first run, open the Actions tab of your repo, choose Repo City, and press "Run workflow". After that it runs every week.
 
-**This writes to your repo.** The action makes a branch named `repo-city` that holds one commit with one file, `history.json.gz`. Each run replaces that branch. The action changes no other branch, and it stops if a `repo-city` branch holds anything else.
+**This writes to your repo.** The Repo City action makes a branch named `repo-city` that holds one commit with one file, `history.json.gz`. Each run replaces that branch. The action changes no other branch, and it stops if a `repo-city` branch holds anything else.
 
-- The file holds the path of every file that ever existed, its line counts, and the hash and date of each commit. It holds no code, commit messages, or author names.
+- The file holds the path of every file that has been on the main line, its line counts, the hash and date of each commit, the repo's name, and the time the file was made. A file that was added and removed again inside a merged branch was never on the main line. The file holds no code, commit messages, or author names.
 - `fetch-depth: 0` fetches the whole history, and `contents: write` allows the push. If a branch protection rule or ruleset covers all of your branches, make an exception for `repo-city`.
 - `@main` always runs the newest version of the action. To choose the version yourself, replace `main` with the full hash of a commit in this repo.
 - In a public repo, GitHub turns off scheduled workflows after 60 days without activity in the repo. You can turn the workflow on again in the Actions tab.
@@ -100,7 +100,7 @@ The site's JavaScript is about 180 KB compressed.
 
 ## Limits
 
-- The site shows public repos only.
+- Opening a repo by its name works for public repos only. A history file that you drop on the page can come from any repo.
 - The history follows the first parent of each commit, so a merged branch appears as one step: its merge commit.
 - A renamed file is taken down and built again.
 - Without a history file, line counts are estimated from file sizes, and the site labels them "estimated".

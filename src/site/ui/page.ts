@@ -16,7 +16,7 @@ const PURPOSE =
   'Turns any public GitHub repo into a wooden model city, with a building for every file.';
 /** Longer ones come from strangers' files only. */
 const LONGEST_NAME = 120;
-const REPLAY_HELP = 'https://github.com/ynjg76/RepoCity#readme';
+const REPLAY_HELP = 'https://github.com/ynjg76/RepoCity#turn-on-replay-for-your-repo';
 
 /** Puts everything around the canvas on the page. */
 export function createPage(
