@@ -94,9 +94,22 @@ Measured in December 2026 on a MacBook with an Apple M3 and 8 GB of memory:
 | express | 3,931 | 0.5 s | 147 KB |
 | react | 15,132 | 10.6 s | 893 KB |
 
-The time does not include cloning. In a full replay of react in Chromium, at 1440 by 900 on a high-density screen, the median frame took 16.7 ms, and 95% of frames took 18.4 ms or less. The longest frame of a run took between 35 and 51 ms.
+The time does not include cloning.
 
-The site's JavaScript is about 180 KB compressed.
+For the site, `npm run bench` opens react in Google Chrome and plays its whole history, which takes 20 seconds. It needs the gallery. These are the results of three runs on the same MacBook in Chrome 159, at 1440 by 900 with two pixels per point, on a 60 Hz screen, with a few other apps open:
+
+| | |
+|---|---|
+| Median frame | 16.7 ms, as fast as a 60 Hz screen can show |
+| 95% of frames | 17.6 ms or less |
+| Longest frame | 33.4 ms |
+| Frames that missed a refresh | 1 to 3 of about 1,190 in each run |
+| Time until the city is drawn | 0.9 to 1.6 s |
+| JavaScript | 180 KB compressed |
+
+The time until the city is drawn is with an empty cache and a connection slowed down to 25 Mbit/s and 40 ms.
+
+With a search and the whole list of languages open, a single frame of a replay sometimes takes longer, up to 150 ms.
 
 ## Limits
 
